@@ -1,577 +1,517 @@
-import { useState, useEffect, useRef } from "react";
-import { Outlet, NavLink, useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Users, Briefcase, FileText, Settings, LogOut, ArrowLeft, Banknote, UserSquare2, Menu, X, MessageSquare, Send, ChevronLeft, Loader2, Building2, Megaphone, Activity } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "framer-motion";
+import {
+  Activity, ArrowLeft, Banknote, Briefcase, FileText, FolderKanban,
+  LayoutDashboard, LoaderCircle, LogOut, Megaphone, Menu, MessageSquare,
+  Send, Settings, Users, UserSquare2, X,
+} from "lucide-react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../store/authStore";
 import { useDataStore } from "../store/dataStore";
 import { supabase } from "../supabase";
 
+const companyTypes = {
+  normal: "Standard Corporate",
+  academy: "Academy & Education",
+  construction: "Construction & Site Management",
+  technical: "Tech & Software Development",
+};
+
+const iconButton =
+  "inline-grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-blue-50 hover:text-blue-800 disabled:opacity-40";
+
+/**
+ * Active tab label: letters drift up and fade in one by one with a slow, eased
+ * wave, then a soft blue glow travels through them once. Remounts (and replays)
+ * each time the tab becomes active. Plain text when reduced motion is requested.
+ */
+function LetterWave({ text, active }: { text: string; active: boolean }) {
+  const reduce = useReducedMotion();
+  if (!active || reduce) return <>{text}</>;
+  return (
+    <span aria-label={text} className="inline-flex">
+      {[...text].map((char, index) => (
+        <motion.span
+          key={`${index}-${char}`}
+          aria-hidden="true"
+          initial={{ opacity: 0, y: 14, filter: "blur(4px)", color: "#ffffff" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)", color: ["#ffffff", "#bfdbfe", "#ffffff"] }}
+          transition={{
+            duration: 1,
+            ease: [0.22, 1, 0.36, 1],
+            delay: index * 0.09,
+            color: { duration: 1.6, delay: 0.6 + index * 0.09, times: [0, 0.45, 1], ease: "easeInOut" },
+          }}
+          className="inline-block whitespace-pre"
+        >
+          {char}
+        </motion.span>
+      ))}
+    </span>
+  );
+}
+
 export default function AppLayout() {
   const { role, user, employeeId, companyId, signOut, activeWorkspace, setActiveWorkspace } = useAuthStore();
-  const { companies, employees, messages, fetchAllData, isLoading: isDataLoading } = useDataStore();
+  const { companies, employees, messages, fetchAllData, isLoading } = useDataStore();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
-  const location = useLocation();
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  
-  const [activeContact, setActiveContact] = useState<any>(null);
-  const [messageText, setMessageText] = useState("");
-  const [toastMsg, setToastMsg] = useState<{sender: string, content: string} | null>(null);
-  const [chatCompanyFilter, setChatCompanyFilter] = useState<string>("all");
-  
-  const prevMessageCount = useRef(messages.length);
+  const [sidebar, setSidebar] = useState(true);
+  const [menu, setMenu] = useState(false);
+  const [chat, setChat] = useState(false);
+  const [contactId, setContactId] = useState<number | null>(null);
+  const [directory, setDirectory] = useState("all");
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [sending, setSending] = useState(false);
+  const sendLock = useRef(false);
+  const [chatError, setChatError] = useState("");
+  const [sent, setSent] = useState("");
+  const [toast, setToast] = useState<{ id: number; sender: string; content: string } | null>(null);
+  const knownMessages = useRef(new Set(messages.map(message => message.id)));
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const [classifications, setClassifications] = useState<Record<number, string>>({});
+  const [configuring, setConfiguring] = useState(false);
+  const [configurationError, setConfigurationError] = useState("");
 
-  // Background Sync: Triggers automatically when workspace changes
+  const admin = role === "admin";
+  const manager = admin || role === "head";
+  const dashboard = pathname === "/" || pathname.replace(/\/+$/, "") === "/dashboard";
+  const workspaceId = admin ? activeWorkspace : activeWorkspace || companyId;
+  const company = companies.find(item => String(item.id) === String(workspaceId));
+  const me = employees.find(employee => employee.id == employeeId || employee.email === user?.email);
+  const brandAdmin = employees.find(employee => employee.access_level === "admin" && employee.email === user?.email)
+    ?? employees.find(employee => employee.access_level === "admin");
+  const brand = company?.name || "Zac Holdings";
+  const logo = company?.logo_url || brandAdmin?.profile_image_url;
+  const name = me?.name || user?.email?.split("@")[0] || "User";
+  const academy = company?.business_type === "academy" || company?.business_type?.includes("education");
+  const unclassified = companies.filter(item => !item.business_type);
+
+  const links = [
+    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { to: "/projects", label: academy ? "Programs" : "Projects", icon: Briefcase },
+    { to: "/pipeline", label: "Leads & Projects", compact: "Pipeline", icon: FolderKanban },
+    ...(manager ? [
+      { to: "/customers", label: academy ? "Students" : "Customers", icon: UserSquare2 },
+      { to: "/finance", label: "Finance", icon: Banknote },
+      { to: "/invoices", label: "Invoices", icon: FileText },
+      { to: "/agreements", label: "Agreements", icon: FileText },
+      { to: "/employees", label: "Personnel", icon: Users },
+    ] : []),
+    { to: "/settings", label: "Settings", icon: Settings },
+  ];
+
+  const myMessages = messages.filter(message => employeeId != null && message.receiver_id == employeeId);
+  const unread = myMessages.filter(message => !message.is_read).length;
+  const directoryCompany = admin ? activeWorkspace || (directory === "all" ? null : directory) : companyId;
+  const contacts = employees.filter(employee => {
+    if (employee.id == employeeId) return false;
+    if (employee.access_level === "admin" || (admin && !directoryCompany)) return true;
+    return directoryCompany != null && (
+      String(employee.company_id) === String(directoryCompany) ||
+      (Array.isArray(employee.company_roles) && employee.company_roles.some(
+        (link: { company_id: number }) => String(link.company_id) === String(directoryCompany),
+      ))
+    );
+  });
+  const contact = contacts.find(employee => employee.id === contactId);
+  const conversation = contact && employeeId != null ? messages.filter(message =>
+    (message.sender_id == employeeId && message.receiver_id == contact.id) ||
+    (message.sender_id == contact.id && message.receiver_id == employeeId),
+  ) : [];
+  const text = contact ? drafts[contact.id] || "" : "";
+  const canSend = Boolean(contact && employeeId != null && text.trim() && !sending);
+
   useEffect(() => {
-    fetchAllData();
+    void fetchAllData();
   }, [activeWorkspace, role, companyId, fetchAllData]);
 
-  // STRICT USER MATCHING: Ensures the layout never guesses the admin and accurately uses your specific profile
-  const currentUser = employees.find(e => e.id == employeeId) || employees.find(e => e.email === user?.email);
-  
-  // Brand logo prioritizes the current user if they are an admin, falling back to any admin if necessary
-  const masterAdmin = employees.find(e => e.access_level === 'admin' && e.email === user?.email) || employees.find(e => e.access_level === 'admin');
-
-  const targetWorkspaceId = role === 'admin' ? activeWorkspace : (activeWorkspace || companyId);
-  const activeCompany = activeWorkspace ? companies.find(c => c.id?.toString() === activeWorkspace?.toString()) : null;
-  const currentDisplayCompany = (role !== 'admin' || activeWorkspace) ? companies.find(c => c.id?.toString() === targetWorkspaceId?.toString()) : null;
-  
-  const brandName = currentDisplayCompany?.name || "Zac Holdings";
-  const brandLogo = currentDisplayCompany?.logo_url || masterAdmin?.profile_image_url || null;
-  const isAcademy = currentDisplayCompany?.business_type === 'academy' || currentDisplayCompany?.business_type?.includes('education');
-
-  const handleExitWorkspace = () => { 
-    if (setActiveWorkspace) setActiveWorkspace(""); 
-    useAuthStore.setState({ activeWorkspace: "" });
-    setIsMobileDrawerOpen(false);
-    navigate("/dashboard"); 
-  };
-  
-  const handleSignOut = async () => { 
-    await signOut(); 
-    navigate("/login"); 
-  };
+  useEffect(() => {
+    const incoming = messages.find(message => employeeId != null && message.receiver_id == employeeId &&
+      !message.is_read && !knownMessages.current.has(message.id) && !(chat && message.sender_id == contactId));
+    knownMessages.current = new Set(messages.map(message => message.id));
+    if (!incoming) return;
+    const sender = employees.find(employee => employee.id == incoming.sender_id);
+    const timer = window.setTimeout(() => setToast({
+      id: incoming.sender_id, sender: sender?.name || "Team member", content: incoming.content,
+    }), 0);
+    return () => window.clearTimeout(timer);
+  }, [messages, employeeId, chat, contactId, employees]);
 
   useEffect(() => {
-    setIsMobileDrawerOpen(false);
-  }, [location.pathname]);
-
-  const allNavLinks = [
-    { path: "/dashboard", icon: LayoutDashboard, label: "Dashboard", allowedRoles: ['admin', 'head', 'user'] },
-    { path: "/projects", icon: Briefcase, label: isAcademy ? "Programs" : "Projects", allowedRoles: ['admin', 'head', 'user'] },
-    { path: "/customers", icon: UserSquare2, label: isAcademy ? "Students" : "Customers", allowedRoles: ['admin', 'head'] },
-    { path: "/finance", icon: Banknote, label: "Finance", allowedRoles: ['admin', 'head'] },
-    { path: "/invoices", icon: FileText, label: "Invoices", allowedRoles: ['admin', 'head'] },
-    { path: "/employees", icon: Users, label: "Personnel", allowedRoles: ['admin', 'head'] },
-    { path: "/settings", icon: Settings, label: "Settings", allowedRoles: ['admin', 'head', 'user'] },
-  ];
-  
-  const visibleLinks = allNavLinks.filter(link => link.allowedRoles.includes(role || 'user'));
-
-  // OPTIMIZED: Contact Filter now explicitly checks the junction roles (company_roles)
-  const allowedContacts = employees.filter(emp => {
-    if (emp.id == employeeId) return false; 
-    const currentRole = role?.toLowerCase() || 'user';
-    
-    // Helper to check if employee is assigned to a specific company ID
-    const isLinkedToCompany = (targetId: string | number | null | undefined) => {
-      if (!targetId) return false;
-      const targetStr = targetId.toString();
-      if (emp.company_id?.toString() === targetStr) return true;
-      if (emp.company_roles && Array.isArray(emp.company_roles)) {
-        return emp.company_roles.some((r: any) => r.company_id?.toString() === targetStr);
-      }
-      return false;
-    };
-
-    if (currentRole === 'admin') {
-      if (activeWorkspace) return isLinkedToCompany(activeWorkspace) || emp.access_level === 'admin';
-      if (chatCompanyFilter !== "all") return isLinkedToCompany(chatCompanyFilter) || emp.access_level === 'admin';
-      return true; // Global view sees everyone
-    }
-    
-    if (currentRole === 'head' || currentRole === 'user') {
-      return emp.access_level === 'admin' || isLinkedToCompany(companyId);
-    }
-    
-    return false;
-  });
-
-  const conversation = messages.filter(m => (m.sender_id == employeeId && m.receiver_id == activeContact?.id) || (m.sender_id == activeContact?.id && m.receiver_id == employeeId));
-  const totalUnread = messages.filter(m => m.receiver_id == employeeId && !m.is_read).length;
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
-    if (messages.length > prevMessageCount.current) {
-      const newMessages = messages.slice(prevMessageCount.current);
-      const myNewMsg = newMessages.find(m => m.receiver_id == employeeId && !m.is_read);
-      if (myNewMsg && myNewMsg.sender_id != activeContact?.id) {
-        const sender = employees.find(e => e.id == myNewMsg.sender_id);
-        setToastMsg({ sender: sender?.name || 'System', content: myNewMsg.content });
-        setTimeout(() => setToastMsg(null), 5000);
-      }
-    }
-    prevMessageCount.current = messages.length;
-  }, [messages, employeeId, activeContact, employees]);
-
-  const handleSelectContact = async (contact: any) => {
-    setActiveContact(contact);
-    const hasUnread = messages.some(m => m.sender_id == contact.id && m.receiver_id == employeeId && !m.is_read);
-    if (hasUnread) {
-      await supabase.from('messages').update({ is_read: true }).eq('sender_id', contact.id).eq('receiver_id', employeeId);
-      fetchAllData();
-    }
-  };
-
-  const handleSendMessage = async () => {
-    if (!messageText.trim() || !activeContact || !employeeId) return;
-    await supabase.from('messages').insert([{ sender_id: employeeId, receiver_id: activeContact.id, content: messageText }]);
-    setMessageText(""); await fetchAllData(); 
-  };
-
-  const displayEmail = user?.email || 'User';
-  const displayInitial = currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : displayEmail.charAt(0).toUpperCase();
-  const displayName = currentUser?.name || displayEmail.split('@')[0];
-
-  const unclassifiedCompanies = companies.filter(c => c.business_type === null || c.business_type === undefined);
-  const [classifications, setClassifications] = useState<Record<number, string>>({});
-  const [isInitializing, setIsInitializing] = useState(false);
+    if (chat && contactId != null) chatEnd.current?.scrollIntoView({ block: "nearest" });
+  }, [chat, contactId, conversation.length]);
 
   useEffect(() => {
-    if (unclassifiedCompanies.length > 0 && Object.keys(classifications).length === 0) {
-      const initial: Record<number, string> = {};
-      unclassifiedCompanies.forEach(c => initial[c.id] = 'normal');
-      setClassifications(initial);
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || document.querySelector("dialog[open], [role='dialog'][aria-modal='true']")) return;
+      if (chat) setChat(false);
+      else if (menu) setMenu(false);
     }
-  }, [unclassifiedCompanies, classifications]);
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [chat, menu]);
 
-  const handleSaveClassifications = async () => {
-    setIsInitializing(true);
+  async function exitWorkspace(redirect = true) {
+    await setActiveWorkspace(null);
+    setMenu(false);
+    if (redirect) navigate("/dashboard");
+  }
+
+  async function logOut() {
+    await signOut();
+    navigate("/login", { replace: true });
+  }
+
+  function followLink(to: string) {
+    setMenu(false);
+    if (to === "/dashboard" && admin && activeWorkspace) void exitWorkspace(false);
+  }
+
+  async function selectContact(id: number) {
+    setContactId(id);
+    setChatError("");
+    setSent("");
+    if (!myMessages.some(message => message.sender_id == id && !message.is_read) || employeeId == null) return;
+    const { error } = await supabase.from("messages").update({ is_read: true })
+      .eq("sender_id", id).eq("receiver_id", employeeId);
+    if (!error) void fetchAllData();
+  }
+
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSend || sendLock.current || !contact || employeeId == null) return;
+    const id: number = contact.id;
+    sendLock.current = true;
+    setSending(true);
+    setChatError("");
+    setSent("");
     try {
-      for (const [cId, bType] of Object.entries(classifications)) {
-        const { error } = await supabase.from('companies').update({ business_type: bType }).eq('id', parseInt(cId));
+      const { error } = await supabase.from("messages").insert([
+        { sender_id: employeeId, receiver_id: id, content: text.trim() },
+      ]);
+      if (error) throw error;
+      setDrafts(previous => ({ ...previous, [id]: "" }));
+      setSent("Message sent.");
+      void fetchAllData();
+    } catch {
+      setChatError("Message could not be sent. Your draft is still here.");
+    } finally {
+      sendLock.current = false;
+      setSending(false);
+    }
+  }
+
+  async function saveCompanies() {
+    if (configuring || unclassified.some(item => !classifications[item.id])) return;
+    setConfiguring(true);
+    setConfigurationError("");
+    try {
+      for (const item of unclassified) {
+        const { error } = await supabase.from("companies")
+          .update({ business_type: classifications[item.id] }).eq("id", item.id);
         if (error) throw error;
       }
-      await fetchAllData();
-      window.location.reload();
-    } catch(e: any) {
-      alert("Error saving: " + e.message);
+    } catch {
+      setConfigurationError("Some companies could not be saved. Review the remaining selections and try again.");
     } finally {
-      setIsInitializing(false);
+      await fetchAllData();
+      setConfiguring(false);
     }
-  };
+  }
 
-  const isDashboardRoute = location.pathname === '/dashboard' || location.pathname === '/';
-  const showDashboardActions = isDashboardRoute && (role === 'admin' || role === 'head');
+  const navigation = links.map(({ to, icon: Icon, label }) => (
+    <NavLink
+      key={to}
+      to={to}
+      onClick={() => followLink(to)}
+      className={({ isActive }) =>
+        `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition ${
+          isActive ? "bg-blue-950 text-white shadow-sm" : "text-slate-600 hover:bg-blue-50 hover:text-blue-900"
+        }`
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon size={18} aria-hidden="true" /><LetterWave text={label} active={isActive} />
+        </>
+      )}
+    </NavLink>
+  ));
 
-  if (role === 'admin' && unclassifiedCompanies.length > 0) {
+  const account = (
+    <div className="mt-auto grid gap-3 border-t border-slate-200 p-4">
+      <div className="flex items-center gap-3">
+        {me?.profile_image_url && <img src={me.profile_image_url} alt="" className="size-8 rounded-full object-cover" />}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{name}</p>
+          <p className="text-xs capitalize text-slate-500">{role || "User"}</p>
+        </div>
+      </div>
+      {admin && activeWorkspace && (
+        <button type="button" onClick={() => void exitWorkspace()} className="min-h-11 rounded-xl bg-blue-50 text-sm font-semibold text-blue-900">Exit workspace</button>
+      )}
+      <button type="button" onClick={() => void logOut()} className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">
+        <LogOut size={17} /> Sign out
+      </button>
+    </div>
+  );
+
+  const brandMark = (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-blue-950 text-sm font-bold text-white">
+        {logo ? <img src={logo} alt="" className="size-full bg-white object-contain" /> : brand.charAt(0)}
+      </span>
+      <span className="truncate text-sm font-bold">{brand}</span>
+    </div>
+  );
+
+  if (admin && unclassified.length) {
     return (
-      <div className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-2xl flex items-center justify-center p-4">
-        <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col border border-slate-100">
-          <div className="bg-gradient-to-r from-blue-900 to-indigo-800 p-8 sm:p-10 text-center relative overflow-hidden">
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight relative z-10">Workspace Architecture Configuration</h2>
-            <p className="text-[13px] font-medium text-blue-100 mt-3 opacity-90 max-w-lg mx-auto relative z-10 leading-relaxed">
-              We have detected newly registered subsidiaries. To proceed, please assign an operational framework to each entity.
-            </p>
+      <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur">
+        <section aria-labelledby="setup-title" className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+          <h1 id="setup-title" className="text-2xl font-bold">Configure your workspaces</h1>
+          <p className="my-3 text-sm text-slate-600">Choose an operating framework for each company.</p>
+          <div className="grid max-h-[45dvh] gap-3 overflow-y-auto">
+            {unclassified.map(item => (
+              <label key={item.id} className="grid gap-2 rounded-xl border border-slate-200 p-3 text-sm font-semibold">
+                {item.name}
+                <select value={classifications[item.id] || ""} disabled={configuring}
+                  onChange={event => setClassifications(previous => ({ ...previous, [item.id]: event.target.value }))}
+                  className="min-h-11 rounded-lg border border-slate-200 px-2">
+                  <option value="">Choose a framework</option>
+                  {Object.entries(companyTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            ))}
           </div>
-          <div className="p-8 sm:p-10 bg-[#FAFCFF]">
-             <div className="space-y-4 max-h-[40vh] overflow-y-auto pr-2">
-               {unclassifiedCompanies.map(c => (
-                 <div key={c.id} className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                    <div className="flex items-center gap-3">
-                       <div className="h-10 w-10 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center shrink-0">
-                         <Building2 className="h-5 w-5 text-slate-400" />
-                       </div>
-                       <div>
-                         <p className="text-[14px] font-bold text-slate-900">{c.name}</p>
-                       </div>
-                    </div>
-                    <select 
-                      value={classifications[c.id] || 'normal'} 
-                      onChange={(e) => setClassifications({...classifications, [c.id]: e.target.value})}
-                      className="w-full sm:w-56 h-11 rounded-xl bg-slate-50 border border-slate-200 px-4 text-[12px] font-bold text-slate-700 outline-none focus:border-blue-500 shadow-sm"
-                    >
-                      <option value="normal">Standard Corporate</option>
-                      <option value="academy">Academy & Education</option>
-                      <option value="construction">Construction & Site Mgmt</option>
-                      <option value="technical">Tech & Software Dev</option>
-                    </select>
-                 </div>
-               ))}
-             </div>
-             <button onClick={handleSaveClassifications} disabled={isInitializing} className="w-full mt-8 h-14 bg-slate-900 text-white hover:bg-slate-800 rounded-2xl text-[14px] font-bold shadow-xl flex items-center justify-center gap-2">
-               {isInitializing ? <Loader2 className="h-5 w-5 animate-spin" /> : "Deploy Configurations & Enter Platform"}
-             </button>
-          </div>
-        </motion.div>
+          {configurationError && <p role="alert" className="mt-3 text-sm text-rose-700">{configurationError}</p>}
+          <button type="button" disabled={configuring || unclassified.some(item => !classifications[item.id])}
+            onClick={() => void saveCompanies()} className="mt-4 min-h-11 w-full rounded-xl bg-blue-950 px-4 font-semibold text-white disabled:opacity-45">
+            {configuring ? "Saving…" : "Save configurations"}
+          </button>
+        </section>
       </div>
     );
   }
 
-  const isUserLockedOut = role !== 'admin' && currentDisplayCompany && !currentDisplayCompany.business_type;
-  if (isUserLockedOut) {
+  if (!admin && company && !company.business_type) {
     return (
-      <div className="fixed inset-0 z-[10000] bg-slate-900 flex items-center justify-center p-4">
-         <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center relative z-10 max-w-md">
-            <h1 className="text-3xl font-black text-white tracking-tight mb-4">System Updating</h1>
-            <p className="text-sm font-medium text-slate-400 leading-relaxed mb-8">
-              Your workspace architecture is currently being configured. Please check back shortly.
-            </p>
-            <button onClick={handleSignOut} className="px-8 py-3 rounded-full bg-white/10 text-white font-bold text-xs uppercase hover:bg-white/20">Sign Out</button>
-         </motion.div>
+      <div className="grid min-h-dvh place-items-center bg-slate-950 p-6 text-center text-white">
+        <section>
+          <h1 className="text-2xl font-bold">Workspace setup in progress</h1>
+          <p className="my-3 text-slate-300">Your administrator is configuring this workspace.</p>
+          <button type="button" onClick={() => void logOut()} className="rounded-xl bg-white/15 px-5 py-3">Sign out</button>
+        </section>
       </div>
     );
   }
 
   return (
-    <div className="flex h-[100dvh] w-full bg-[#F8F9FC] text-slate-800 overflow-hidden font-sans sm:p-4 lg:p-6 selection:bg-blue-900 selection:text-white relative print:p-0 print:bg-white print:block print:h-auto">
-      
-      <AnimatePresence mode="wait">
-        {isSidebarOpen && (
-          <motion.aside initial={{ width: 0, opacity: 0 }} animate={{ width: 280, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }} 
-            className="hidden sm:flex bg-white flex-col shrink-0 z-20 border-r border-slate-100/50 sm:rounded-l-[2.5rem] print:hidden shadow-[0_8px_40px_rgb(0,0,0,0.04)]"
-          >
-            <div className="h-28 flex items-center justify-between px-8 shrink-0 gap-4">
-              <div className="flex items-center min-w-0 flex-1">
-                {brandLogo ? (
-                  <img src={brandLogo} alt="Logo" className="h-10 w-auto max-w-[120px] object-contain mr-3 shrink-0" />
-                ) : (
-                  <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-slate-900 via-blue-900 to-blue-800 flex items-center justify-center text-white text-[16px] font-black tracking-tighter mr-3 shadow-md z-10 shrink-0">
-                    {brandName.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div className="text-[13px] font-bold text-slate-800 tracking-wide mt-0.5 truncate">{brandName}</div>
-              </div>
-              <button onClick={() => setIsSidebarOpen(false)} className="h-9 w-9 shrink-0 ml-auto bg-white border border-slate-100 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 shadow-sm transition-all"><X className="h-4 w-4" /></button>
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-dvh w-full overflow-hidden bg-[#f4f7fc] text-slate-800 sm:p-3 lg:p-5 print:block print:h-auto print:overflow-visible print:bg-white print:p-0">
+        {sidebar && (
+          <aside className="hidden w-60 shrink-0 flex-col overflow-hidden rounded-l-[1.65rem] border border-r-0 border-slate-200 bg-white sm:flex print:hidden">
+            <div className="flex items-center justify-between gap-2 p-4">
+              {brandMark}
+              <button type="button" onClick={() => setSidebar(false)} aria-label="Collapse sidebar" className={iconButton}>
+                <ArrowLeft size={17} />
+              </button>
             </div>
+            <nav aria-label="Desktop navigation" className="grid content-start gap-1 overflow-y-auto px-3">{navigation}</nav>
+            {account}
+          </aside>
+        )}
 
-            <nav className="flex-1 overflow-y-auto px-6 space-y-2 [&::-webkit-scrollbar]:hidden pt-2">
-              {visibleLinks.map((link) => (
-                <NavLink 
-                  key={link.path} 
-                  to={link.path} 
-                  onClick={() => {
-                    setIsMobileDrawerOpen(false);
-                    if (link.path === '/dashboard' && role === 'admin') {
-                      if (setActiveWorkspace) setActiveWorkspace("");
-                      useAuthStore.setState({ activeWorkspace: "" });
-                    }
-                  }}
-                  className={({ isActive }) => `group flex items-center gap-4 px-5 py-4 text-[14px] rounded-2xl transition-all duration-300 ${isActive ? 'bg-gradient-to-r from-blue-900 to-indigo-800 text-white shadow-md font-semibold' : 'text-slate-500 hover:bg-slate-50 hover:text-blue-900'}`}>
-                  {({ isActive }) => (
-                    <>
-                      <link.icon className={`h-5 w-5 transition-colors ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-blue-900'}`} />
-                      {link.label}
-                    </>
-                  )}
+        {/* When the sidebar is collapsed on a content page, keep navigation in a
+            narrow desktop rail instead of reserving a full-width top bar. */}
+        {!sidebar && !dashboard && (
+          <aside aria-label="Collapsed sidebar" className="hidden w-16 shrink-0 flex-col items-center overflow-hidden rounded-l-[1.65rem] border border-r-0 border-slate-200 bg-white py-3 sm:flex print:hidden">
+            <button type="button" onClick={() => setSidebar(true)} aria-label="Expand sidebar" title="Expand sidebar" className={`${iconButton} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700`}>
+              <Menu size={19} aria-hidden="true" />
+            </button>
+            <nav aria-label="Compact desktop navigation" className="mt-3 flex min-h-0 w-full flex-col items-center gap-1 overflow-y-auto px-2 py-1">
+              {links.map(({ to, label, icon: Icon }) => (
+                <NavLink key={to} to={to} onClick={() => followLink(to)} aria-label={label} title={label}
+                  className={({ isActive }) => `grid size-11 shrink-0 place-items-center rounded-xl transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+                    isActive ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-blue-50 hover:text-blue-900"
+                  }`}>
+                  <Icon size={19} aria-hidden="true" />
                 </NavLink>
               ))}
             </nav>
-
-            <div className="px-6 pb-6 flex flex-col shrink-0">
-              <div className="flex items-center justify-between bg-slate-50 rounded-2xl p-3 border border-slate-100 mb-4 shadow-sm hover:border-slate-200 transition-colors">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-9 w-9 rounded-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
-                    {currentUser?.profile_image_url ? (
-                      <img src={currentUser.profile_image_url} alt="" className="h-full w-full object-cover"/>
-                    ) : (
-                      <span className="text-[12px] font-bold text-slate-400">{displayInitial}</span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 pr-2">
-                    <p className="text-[13px] font-bold text-slate-900 truncate leading-tight">{displayName}</p>
-                    <p className="text-[9px] text-slate-500 uppercase tracking-widest mt-0.5 leading-none">{role || 'Operator'}</p>
-                  </div>
-                </div>
-                <button onClick={handleSignOut} className="h-8 w-8 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-rose-600 shadow-sm shrink-0"><LogOut className="h-3.5 w-3.5" /></button>
-              </div>
-            </div>
-          </motion.aside>
+          </aside>
         )}
-      </AnimatePresence>
 
-      <div className="flex-1 flex flex-col min-w-0 relative bg-[#FAFCFF] sm:rounded-r-[2.5rem] sm:border-y sm:border-r border-slate-100 sm:shadow-[0_8px_40px_rgb(0,0,0,0.04)] print:bg-white print:block overflow-hidden">
-        
-        <header className="absolute top-6 left-0 right-0 hidden sm:flex items-start justify-between px-6 lg:px-10 z-20 pointer-events-none print:hidden">
-          <div className="pointer-events-auto">
-            {!isSidebarOpen && (
-              <button onClick={() => setIsSidebarOpen(true)} className="h-12 w-12 bg-white/80 backdrop-blur-md border border-slate-200/50 rounded-full flex items-center justify-center text-slate-500 hover:text-blue-900 shadow-sm transition-all"><Menu className="h-5 w-5" /></button>
-            )}
-          </div>
-          <div className="pointer-events-auto flex items-center gap-3">
-             
-             {showDashboardActions && (
-               <>
-                 <button onClick={() => window.dispatchEvent(new Event('open-announcements'))} className="relative h-12 w-12 bg-white/90 backdrop-blur-md border border-slate-200/50 rounded-full flex items-center justify-center text-slate-500 hover:text-blue-900 shadow-sm transition-all" title="Announcements">
-                    <Megaphone className="h-5 w-5" />
-                 </button>
-                 <button onClick={() => window.dispatchEvent(new Event('open-activity'))} className="relative h-12 w-12 bg-white/90 backdrop-blur-md border border-slate-200/50 rounded-full flex items-center justify-center text-slate-500 hover:text-blue-900 shadow-sm transition-all" title="Activity Pulse">
-                    <Activity className="h-5 w-5" />
-                 </button>
-               </>
-             )}
-
-             <button onClick={() => setIsChatOpen(true)} className="relative h-12 w-12 bg-white/90 backdrop-blur-md border border-slate-200/50 rounded-full flex items-center justify-center text-slate-500 hover:text-blue-900 shadow-sm transition-all" title="Messages">
-                <MessageSquare className="h-5 w-5" />
-                {totalUnread > 0 && <span className="absolute top-0 right-0 h-3.5 w-3.5 border-2 border-white bg-rose-500 rounded-full"></span>}
-             </button>
-
-            {activeWorkspace && role === 'admin' && (
-              <div className="flex items-center gap-3 bg-white/90 backdrop-blur-md px-5 py-3 rounded-2xl border border-slate-200/50 shadow-sm ml-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Viewing:</span>
-                <span className="text-[12px] font-bold text-blue-900">{activeCompany?.name}</span>
-                <span className="h-5 w-[1px] bg-slate-200 mx-2"></span>
-                <button onClick={handleExitWorkspace} className="text-[10px] font-bold text-rose-500 hover:text-rose-600 uppercase tracking-wider flex items-center gap-1.5"><ArrowLeft className="h-3.5 w-3.5"/> Exit</button>
-              </div>
-            )}
-          </div>
-        </header>
-
-        <div className="sm:hidden fixed top-0 left-0 right-0 h-[72px] bg-[#FAFCFF] z-40 print:hidden flex items-center justify-between px-4 border-b border-slate-100/50 shadow-sm">
-           
-           <div className="flex gap-2 items-center">
-             {activeWorkspace && role === 'admin' && (
-               <button onClick={handleExitWorkspace} className="h-10 w-10 text-rose-500 flex items-center justify-center transition-all active:scale-95"><ArrowLeft className="h-5 w-5" /></button>
-             )}
-             <button onClick={() => setIsMobileDrawerOpen(true)} className="h-10 w-10 text-slate-500 hover:text-blue-900 flex items-center justify-center transition-all active:scale-95">
-                <Menu className="h-6 w-6" />
-             </button>
-           </div>
-
-           <div className="bg-white border border-slate-200/60 rounded-[1.5rem] px-4 py-2 shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95">
-              {brandLogo ? (
-                 <img src={brandLogo} alt="Logo" className="h-5 w-auto max-w-[80px] object-contain shrink-0" />
-              ) : (
-                 <div className="h-5 w-5 rounded-md bg-slate-900 flex items-center justify-center text-white text-[9px] font-bold shrink-0">
-                   {brandName.charAt(0).toUpperCase()}
-                 </div>
+        <div className={`flex min-w-0 flex-1 flex-col overflow-hidden bg-white sm:border sm:border-slate-200 ${
+          sidebar || !dashboard ? "sm:rounded-r-[1.65rem]" : "sm:rounded-[1.65rem]"
+        } print:block print:overflow-visible print:border-0`}>
+          {/* The full-width utility bar belongs to the dashboard only. */}
+          {dashboard && (
+            <header className="relative flex min-h-[calc(3.7rem+env(safe-area-inset-top))] flex-none items-center border-b border-slate-200 bg-gradient-to-r from-slate-50 via-blue-50 to-white px-3 pt-[env(safe-area-inset-top)] sm:px-5 print:hidden">
+              {!sidebar && (
+                <button type="button" onClick={() => setSidebar(true)} aria-label="Expand sidebar" className={`${iconButton} hidden sm:inline-grid`}>
+                  <Menu size={19} />
+                </button>
               )}
-              <div className="font-bold text-slate-900 text-[13px] tracking-tight flex overflow-visible">
-                {brandName.split("").map((char, index) => (
-                  <motion.span
-                    key={index}
-                    animate={{ x: [0, 3, 0] }}
-                    transition={{ duration: 0.6, repeat: Infinity, repeatDelay: 3.5, delay: index * 0.05, ease: "easeInOut" }}
-                    style={{ display: "inline-block", whiteSpace: "pre" }}
-                  >
-                    {char}
-                  </motion.span>
-                ))}
+              <div className="ml-auto flex items-center gap-1.5">
+                {dashboard && manager && (
+                  <>
+                    <button type="button" aria-label="Announcements" className={iconButton} onClick={() => window.dispatchEvent(new Event("open-announcements"))}>
+                      <Megaphone size={18} />
+                    </button>
+                    <button type="button" aria-label="Activity Pulse" className={iconButton} onClick={() => window.dispatchEvent(new Event("open-activity"))}>
+                      <Activity size={18} />
+                    </button>
+                  </>
+                )}
+                {dashboard && (
+                  <button type="button" aria-label={unread ? `Messages, ${unread} unread` : "Messages"} className={`${iconButton} relative`} onClick={() => setChat(true)}>
+                    <MessageSquare size={18} />
+                    {unread > 0 && <span className="absolute right-1 top-1 size-2.5 rounded-full bg-rose-500" />}
+                  </button>
+                )}
               </div>
-           </div>
+            </header>
+          )}
 
-           <div className="flex items-center gap-1">
-             {showDashboardActions && (
-               <>
-                 <button onClick={() => window.dispatchEvent(new Event('open-announcements'))} className="relative h-10 w-10 text-slate-500 hover:text-blue-900 flex items-center justify-center transition-all active:scale-95">
-                    <Megaphone className="h-5 w-5" />
-                 </button>
-                 <button onClick={() => window.dispatchEvent(new Event('open-activity'))} className="relative h-10 w-10 text-slate-500 hover:text-blue-900 flex items-center justify-center transition-all active:scale-95">
-                    <Activity className="h-5 w-5" />
-                 </button>
-               </>
-             )}
-             <button onClick={() => setIsChatOpen(true)} className="relative h-10 w-10 text-slate-500 hover:text-blue-900 flex items-center justify-center transition-all active:scale-95">
-                <MessageSquare className="h-5 w-5" />
-                {totalUnread > 0 && <span className="absolute top-2 right-2 h-2.5 w-2.5 border-2 border-white bg-rose-500 rounded-full"></span>}
-             </button>
-           </div>
+          <main className={`relative min-h-0 flex-1 overflow-y-auto bg-[#fafcff] p-3 sm:p-5 lg:p-7 ${
+            dashboard ? "" : "max-sm:pt-[calc(0.75rem+env(safe-area-inset-top))]"
+          } print:overflow-visible print:bg-white print:p-0`}>
+            {isLoading && companies.length === 0 ? (
+              <div role="status" className="flex h-full items-center justify-center gap-2 text-slate-600">
+                <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" size={22} /> Loading workspace…
+              </div>
+            ) : (
+              <>
+                {isLoading && (
+                  <span role="status" aria-label="Refreshing workspace" className="pointer-events-none absolute right-4 top-3 z-10 rounded-full bg-white p-2 shadow">
+                    <LoaderCircle className="animate-spin text-blue-800 motion-reduce:animate-none" size={16} />
+                  </span>
+                )}
+                <div key={pathname}><Outlet /></div>
+              </>
+            )}
+          </main>
+
+          <nav aria-label="Mobile navigation" className="grid shrink-0 grid-cols-4 gap-1 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(.35rem,env(safe-area-inset-bottom))] sm:hidden print:hidden">
+            {links.slice(0, 3).map(({ to, icon: Icon, label, compact }) => (
+              <NavLink key={to} to={to} onClick={() => followLink(to)} aria-label={label}
+                className={({ isActive }) => `grid min-h-12 place-content-center justify-items-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold ${
+                  isActive ? "bg-blue-50 text-blue-800" : "text-slate-600"
+                }`}>
+                <Icon size={18} />{compact || label}
+              </NavLink>
+            ))}
+            <button type="button" onClick={() => setMenu(true)} aria-expanded={menu} className="grid min-h-12 place-content-center justify-items-center gap-0.5 rounded-xl text-[11px] font-semibold text-slate-600">
+              <Menu size={18} />More
+            </button>
+          </nav>
         </div>
 
         <AnimatePresence>
-           {isMobileDrawerOpen && (
-              <>
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsMobileDrawerOpen(false)} className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[80] sm:hidden print:hidden" />
-                <motion.div 
-                  initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                  className="fixed top-0 left-0 bottom-0 w-[80%] max-w-[320px] bg-white z-[90] shadow-2xl flex flex-col sm:hidden print:hidden rounded-r-[2rem] overflow-hidden"
-                >
-                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex flex-col relative shrink-0">
-                     <button onClick={() => setIsMobileDrawerOpen(false)} className="absolute top-4 right-4 p-2 text-slate-400"><X className="h-5 w-5" /></button>
-                     <div className="h-16 w-16 rounded-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shadow-sm mb-4 mt-2">
-                       {currentUser?.profile_image_url ? (
-                         <img src={currentUser.profile_image_url} alt="" className="h-full w-full object-cover"/>
-                       ) : (
-                         <span className="text-xl font-bold text-slate-400">{displayInitial}</span>
-                       )}
-                     </div>
-                     <p className="text-lg font-black text-slate-900 leading-tight">{displayName}</p>
-                     <p className="text-[11px] font-bold text-blue-600 uppercase tracking-widest mt-1">{role || 'Operator'}</p>
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto px-4 py-6 space-y-1">
-                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-2 mb-2">Navigation</p>
-                    {visibleLinks.map((link) => (
-                      <NavLink 
-                        key={link.path} 
-                        to={link.path} 
-                        onClick={() => {
-                          setIsMobileDrawerOpen(false);
-                          if (link.path === '/dashboard' && role === 'admin') {
-                            if (setActiveWorkspace) setActiveWorkspace("");
-                            useAuthStore.setState({ activeWorkspace: "" });
-                          }
-                        }}
-                        className={({ isActive }) => `flex items-center gap-4 px-4 py-3.5 rounded-xl transition-all text-[15px] font-bold ${isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'}`}>
-                        {({ isActive }) => (
-                          <>
-                            <link.icon className={`h-5 w-5 transition-colors ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
-                            {link.label}
-                          </>
-                        )}
-                      </NavLink>
-                    ))}
-                  </div>
-
-                  <div className="p-4 border-t border-slate-100 bg-[#FAFCFF] shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                     <button onClick={handleSignOut} className="w-full py-3.5 rounded-xl bg-white border border-slate-200 text-[14px] font-bold text-rose-600 flex items-center justify-center gap-2 shadow-sm">
-                        <LogOut className="h-4 w-4" /> Sign Out
-                     </button>
-                  </div>
-                </motion.div>
-              </>
-           )}
-        </AnimatePresence>
-
-        <main className={`flex-1 overflow-y-auto transition-all duration-300 relative z-10 print:p-0 print:pt-0 print:overflow-visible
-           max-sm:px-4 max-sm:pt-[88px] max-sm:pb-8
-           sm:pt-10 sm:pb-10
-           ${!isSidebarOpen ? 'sm:pl-20 lg:pl-28' : 'sm:pl-6 lg:pl-10'} 
-           ${activeWorkspace && role === 'admin' ? 'sm:pr-6 lg:pr-64' : 'sm:pr-6 lg:pr-10'}
-           [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full`}>
-          
-          {isDataLoading && companies.length === 0 ? (
-            <div className="flex h-full w-full items-center justify-center">
-              <Loader2 className="h-10 w-10 animate-spin text-blue-900" />
-            </div>
-          ) : (
-            <>
-              {isDataLoading && companies.length > 0 && (
-                <div className="absolute top-4 right-4 z-50 bg-white/80 backdrop-blur rounded-full shadow-sm p-1.5 pointer-events-none transition-all">
-                  <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
+          {menu && (
+            <motion.div key="menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-40 bg-slate-950/35 sm:hidden print:hidden" onClick={() => setMenu(false)}>
+              <motion.aside aria-label="More navigation" initial={{ y: 18 }} animate={{ y: 0 }} exit={{ y: 18 }} onClick={event => event.stopPropagation()} className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl">
+                <div className="flex items-center justify-between px-4 pt-3">
+                  <strong>Navigation</strong>
+                  <button type="button" aria-label="Close navigation" onClick={() => setMenu(false)} className={iconButton}><X size={19} /></button>
                 </div>
-              )}
-              <Outlet />
-            </>
+                <nav aria-label="All pages" className="grid gap-1 overflow-y-auto p-3">{navigation}</nav>
+                {account}
+              </motion.aside>
+            </motion.div>
           )}
 
-        </main>
-      </div>
+          {chat && (
+            <motion.div key="chat" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-slate-950/35 print:hidden" onClick={() => setChat(false)}>
+              <motion.aside aria-label="Messages panel" initial={{ x: 18 }} animate={{ x: 0 }} exit={{ x: 18 }} onClick={event => event.stopPropagation()} className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl">
+                <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 p-3">
+                  {contact && (
+                    <button type="button" aria-label="Back to contacts" disabled={sending} onClick={() => { setContactId(null); setChatError(""); setSent(""); }} className={iconButton}>
+                      <ArrowLeft size={19} />
+                    </button>
+                  )}
+                  <h2 className="min-w-0 flex-1 truncate text-lg font-bold">{contact?.name || "Messages"}</h2>
+                  <button type="button" aria-label="Close messages" onClick={() => setChat(false)} className={iconButton}><X size={19} /></button>
+                </header>
 
-      <AnimatePresence>
-        {isChatOpen && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsChatOpen(false)} className="fixed inset-0 sm:absolute sm:inset-auto bg-slate-900/40 sm:bg-slate-900/10 backdrop-blur-sm z-[75] sm:z-40 sm:rounded-[2.5rem] print:hidden" />
-            <motion.div 
-              initial={{ x: typeof window !== "undefined" && window.innerWidth >= 640 ? "100%" : 0, y: typeof window !== "undefined" && window.innerWidth < 640 ? "100%" : 0 }} 
-              animate={{ x: 0, y: 0 }} 
-              exit={{ x: typeof window !== "undefined" && window.innerWidth >= 640 ? "100%" : 0, y: typeof window !== "undefined" && window.innerWidth < 640 ? "100%" : 0 }} 
-              transition={{ type: "spring", damping: 30, stiffness: 300 }} 
-              className="fixed inset-0 sm:absolute sm:inset-auto sm:top-0 sm:right-0 sm:h-full sm:w-[400px] bg-white shadow-2xl z-[100] sm:z-50 flex flex-col sm:border-l border-slate-100 print:hidden"
-            >
-              
-              <div className="h-16 sm:h-24 border-b border-slate-100 flex items-center justify-between px-6 shrink-0 bg-white">
-                {activeContact ? (
-                  <div className="flex items-center gap-3">
-                    <button onClick={() => setActiveContact(null)} className="h-10 w-10 bg-slate-50 flex items-center justify-center rounded-full text-slate-500 hover:text-blue-900 hover:bg-blue-50 transition-colors"><ChevronLeft className="h-5 w-5" /></button>
-                    <div><h3 className="font-bold text-[15px] text-slate-900 leading-none">{activeContact.name}</h3><p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-1.5">{activeContact.access_level}</p></div>
-                  </div>
-                ) : (
-                  <div><h3 className="font-bold text-[18px] text-slate-900">Messages</h3><p className="text-[11px] text-slate-400 mt-1 font-medium">Internal Communications</p></div>
-                )}
-                <button onClick={() => setIsChatOpen(false)} className="h-10 w-10 flex items-center justify-center rounded-full text-slate-400 hover:bg-slate-50 transition-colors"><X className="h-5 w-5" /></button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-6 bg-[#FAFCFF]">
-                {!activeContact ? (
-                  <div className="space-y-4">
-                    
-                    {role === 'admin' && !activeWorkspace && (
-                      <div>
-                        <select
-                          value={chatCompanyFilter}
-                          onChange={(e) => setChatCompanyFilter(e.target.value)}
-                          className="w-full h-11 rounded-xl bg-white border border-slate-200 px-4 text-sm font-bold text-slate-700 outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-sm focus:ring-2 focus:ring-blue-500/20"
-                        >
-                          <option value="all">Global Directory</option>
-                          {companies.map(c => <option key={c.id} value={c.id.toString()}>{c.name}</option>)}
-                        </select>
-                      </div>
-                    )}
-
-                    <div>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4 px-2">Contacts</p>
-                      <div className="space-y-2">
-                        {allowedContacts.length === 0 && (
-                          <p className="text-xs text-slate-400 italic px-2">No team members available.</p>
-                        )}
-                        {allowedContacts.map(contact => {
-                          const contactUnread = messages.filter(m => m.sender_id == contact.id && m.receiver_id == employeeId && !m.is_read).length;
-                          return (
-                            <button key={contact.id} onClick={() => handleSelectContact(contact)} className="w-full flex items-center gap-4 p-3 rounded-2xl bg-white border border-slate-100 shadow-sm hover:border-blue-200 hover:shadow-md transition-all text-left group">
-                              <div className="h-12 w-12 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center text-[13px] font-bold text-slate-600 overflow-hidden shrink-0">
-                                {contact.profile_image_url ? <img src={contact.profile_image_url} alt="" className="h-full w-full object-cover" /> : (contact.name ? contact.name.charAt(0).toUpperCase() : 'U')}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className={`text-[14px] truncate ${contactUnread > 0 ? 'font-bold text-blue-900' : 'font-semibold text-slate-700 group-hover:text-blue-900 transition-colors'}`}>{contact.name}</p>
-                              </div>
-                              {contactUnread > 0 && <div className="h-2.5 w-2.5 bg-rose-500 rounded-full shrink-0 shadow-sm"></div>}
-                            </button>
-                          );
-                        })}
-                      </div>
+                <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
+                  {contact ? (
+                    <div className="grid gap-2">
+                      {conversation.length === 0 && <p className="text-sm text-slate-500">Start a conversation.</p>}
+                      {conversation.map(message => (
+                        <div key={message.id} className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2 text-sm ${
+                          message.sender_id == employeeId ? "justify-self-end bg-blue-950 text-white" : "justify-self-start border border-slate-200 bg-white"
+                        }`}>{message.content}</div>
+                      ))}
+                      <div ref={chatEnd} />
                     </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4 flex flex-col justify-end min-h-full pb-4">
-                    {conversation.length === 0 ? (
-                      <div className="flex-1 flex items-center justify-center flex-col text-slate-400 mb-8">
-                        <div className="h-16 w-16 bg-white rounded-full flex items-center justify-center shadow-sm border border-slate-100 mb-4"><MessageSquare className="h-6 w-6 text-slate-300" /></div>
-                        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Encrypted Channel Open</p>
-                      </div>
-                    ) : (
-                      conversation.map((msg, i) => {
-                        const isMe = msg.sender_id == employeeId;
-                        return (
-                          <div key={i} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                            <div className={`max-w-[80%] px-5 py-3.5 text-[14px] font-medium leading-relaxed shadow-sm ${isMe ? 'bg-gradient-to-br from-blue-900 to-indigo-800 text-white rounded-2xl rounded-tr-sm' : 'bg-white border border-slate-100 text-slate-700 rounded-2xl rounded-tl-sm'}`}>
-                              {msg.content}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {activeContact && (
-                <div className="p-5 bg-white border-t border-slate-100 shrink-0 mb-[env(safe-area-inset-bottom)]">
-                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 focus-within:ring-2 focus-within:ring-blue-900/20 focus-within:border-blue-900 transition-all shadow-sm">
-                    <input type="text" placeholder="Type your message..." value={messageText} onChange={(e) => setMessageText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()} className="flex-1 bg-transparent border-none text-[14px] outline-none placeholder:text-slate-400 px-4 py-2.5 font-medium" />
-                    <button onClick={handleSendMessage} className="h-12 w-12 bg-gradient-to-r from-blue-900 to-indigo-800 rounded-xl flex items-center justify-center text-white shadow-md hover:shadow-lg hover:-translate-y-0.5 shrink-0 transition-all"><Send className="h-5 w-5 ml-0.5" /></button>
-                  </div>
+                  ) : (
+                    <div className="grid gap-2">
+                      {admin && !activeWorkspace && (
+                        <label className="grid gap-1 text-sm font-semibold">
+                          Directory
+                          <select value={directory} onChange={event => setDirectory(event.target.value)} className="min-h-11 rounded-xl border border-slate-200 bg-white px-3">
+                            <option value="all">All companies</option>
+                            {companies.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      {contacts.length === 0 && <p className="text-sm text-slate-500">No team members available.</p>}
+                      {contacts.map(person => (
+                        <button type="button" key={person.id} onClick={() => void selectContact(person.id)} className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-semibold hover:border-blue-300">
+                          <span className="truncate">{person.name}</span>
+                          {myMessages.some(message => message.sender_id == person.id && !message.is_read) && <span className="text-xs text-blue-800">Unread</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
+
+                {contact && (
+                  <form onSubmit={sendMessage} className="shrink-0 border-t border-slate-200 p-3">
+                    {chatError && <p role="alert" className="mb-2 text-sm text-rose-700">{chatError}</p>}
+                    <p role="status" className="text-sm text-emerald-700">{sending ? "Sending…" : sent}</p>
+                    <div className="flex items-center gap-2">
+                      <input aria-label="Message" placeholder="Type your message…" value={text} disabled={sending}
+                        onChange={event => {
+                          setDrafts(previous => ({ ...previous, [contact.id]: event.target.value }));
+                          setSent("");
+                          setChatError("");
+                        }}
+                        className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-base outline-none focus:border-blue-600" />
+                      <button type="submit" aria-label="Send message" disabled={!canSend} className="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-950 text-white transition hover:bg-blue-800 disabled:opacity-40">
+                        {sending ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" /> : <Send size={18} />}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </motion.aside>
             </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+          )}
 
-      <AnimatePresence>
-        {toastMsg && (
-          <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} onClick={() => { setIsChatOpen(true); setToastMsg(null); }} className="fixed top-20 sm:top-auto sm:bottom-28 lg:bottom-32 left-4 right-4 sm:left-auto sm:right-6 lg:right-10 z-[110] bg-gradient-to-r from-blue-900 to-indigo-800 text-white p-5 rounded-2xl shadow-2xl flex items-start gap-4 sm:min-w-[300px] cursor-pointer border border-blue-700/50 print:hidden">
-            <div className="flex-1 min-w-0 pt-0.5">
-              <p className="text-[9px] font-bold text-blue-200 uppercase tracking-widest mb-1.5">New Message</p>
-              <p className="text-[14px] font-bold truncate">{toastMsg.sender}</p>
-              <p className="text-[13px] text-blue-100 truncate mt-1">{toastMsg.content}</p>
-            </div>
-            <button onClick={(e) => { e.stopPropagation(); setToastMsg(null); }} className="text-blue-300 hover:text-white transition-colors bg-blue-800/50 p-1.5 rounded-lg"><X className="h-4 w-4" /></button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-    </div>
+          {toast && !chat && (
+            <motion.div key="toast" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="fixed bottom-20 right-3 z-30 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-2xl bg-blue-950 p-2 text-white shadow-xl sm:bottom-6 print:hidden">
+              <button type="button" className="min-w-0 px-2 text-left" onClick={() => { setChat(true); void selectContact(toast.id); setToast(null); }}>
+                <strong className="block truncate text-sm">{toast.sender}</strong>
+                <span className="block max-w-56 truncate text-xs text-blue-100">{toast.content}</span>
+              </button>
+              <button type="button" aria-label="Dismiss message notification" onClick={() => setToast(null)} className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-white/10">
+                <X size={17} />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 }

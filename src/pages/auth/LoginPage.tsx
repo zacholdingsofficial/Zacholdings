@@ -300,7 +300,7 @@ export default function LoginPage() {
     } else {
       const { data: empData, error: empError } = await supabase
         .from('employees')
-        .select('id, access_level, company_id')
+        .select('id, access_level, company_id, terms_accepted_at')
         .eq('email', email)
         .single();
 
@@ -348,6 +348,11 @@ export default function LoginPage() {
           companyId: activeCompanyObj.id,
           activeWorkspace: null 
         });
+      }
+      
+      if (!empData.terms_accepted_at) {
+        navigate("/accept-terms");
+        return;
       }
       
       navigate("/dashboard");
