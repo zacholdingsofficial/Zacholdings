@@ -104,238 +104,257 @@ const MemberAvatar = ({ person, size = 32 }: { person: any; size?: number }) => 
   );
 };
 
-const TILE = 1200;
-
-/** Two copies of a 1200px tile side by side, scrolled left forever so the loop has no seam. */
-const ScrollLayer = ({ height, bottom, dur, z, delay = 0, children }: { height: number; bottom: number; dur: number; z: number; delay?: number; children: ReactNode }) => (
-  <div className="scene-layer absolute left-0" style={{ bottom, height, width: TILE * 2, zIndex: z, animationDuration: `${dur}s`, animationDelay: `${delay}s` }}>
-    <svg width={TILE * 2} height={height} viewBox={`0 0 ${TILE * 2} ${height}`} className="block">
-      <g>{children}</g>
-      <g transform={`translate(${TILE} 0)`}>{children}</g>
-    </svg>
-  </div>
-);
-
-const mountain = (px: number, py: number, hw: number, base: number, fill: string, snow = true) => {
-  const snowDepth = 30;
-  const half = hw * (snowDepth / (base - py));
-  return (
-    <g key={`${px}-${py}`}>
-      <polygon points={`${px - hw},${base} ${px},${py} ${px + hw},${base}`} fill={fill} />
-      {snow && <polygon points={`${px},${py} ${px - half},${py + snowDepth} ${px - half * 0.4},${py + snowDepth - 7} ${px + half * 0.2},${py + snowDepth} ${px + half},${py + snowDepth}`} fill="#FFFFFF" opacity="0.9" />}
-    </g>
-  );
-};
-
-const TOWN: [number, number, number, "b" | "h"][] = [
-  [10, 54, 70, "b"], [72, 40, 48, "h"], [120, 62, 92, "b"], [190, 44, 52, "h"], [242, 70, 78, "b"], [330, 48, 44, "h"],
-  [388, 58, 96, "b"], [454, 66, 66, "b"], [528, 42, 50, "h"], [578, 60, 84, "b"], [646, 50, 56, "h"], [704, 72, 98, "b"],
-  [784, 46, 46, "h"], [838, 64, 74, "b"], [912, 52, 60, "h"], [972, 60, 90, "b"], [1040, 48, 50, "h"], [1096, 72, 80, "b"],
+const WORDMARK_LETTERS: { d: string; x: number }[] = [
+  { d: "M0 0 H8 L0 12 H8", x: 0 },
+  { d: "M0 12 L4 0 L8 12 M1.6 8.2 H6.4", x: 18 },
+  { d: "M8 2.4 C6.9 0.4 4.8 -0.2 2.8 0.5 C0.8 1.2 0 3.4 0 6 C0 8.6 0.8 10.8 2.8 11.5 C4.8 12.2 6.9 11.6 8 9.6", x: 36 },
+  { d: "M0 0 V12 M8 0 V12 M0 6 H8", x: 68 },
+  { d: "M4.25 0 C1.5 0 0 2.3 0 6 C0 9.7 1.5 12 4.25 12 C7 12 8.5 9.7 8.5 6 C8.5 2.3 7 0 4.25 0", x: 86 },
+  { d: "M0 0 V12 H6.8", x: 104.5 },
+  { d: "M0 0 V12 H3.6 C6.8 12 8.4 9.7 8.4 6 C8.4 2.3 6.8 0 3.6 0 Z", x: 121.5 },
+  { d: "M1 0 V12", x: 140 },
+  { d: "M0 12 V0 L8 12 V0", x: 152 },
+  { d: "M8.2 2.4 C7.1 0.4 4.9 -0.2 2.8 0.5 C0.8 1.2 0 3.4 0 6 C0 8.6 0.8 10.8 2.8 11.5 C5 12.2 7.2 11.4 8.2 9.4 V6.4 H4.6", x: 170 },
+  { d: "M7.6 2.2 C6.6 0.4 4.5 -0.2 2.6 0.4 C0.8 1 0.2 2.6 0.8 4 C1.4 5.2 2.8 5.7 4.4 6 C6.2 6.3 7.6 7 7.9 8.6 C8.2 10.4 6.6 12 4 12 C2 12 0.7 11.2 0.2 9.8", x: 188.5 },
 ];
-const TOWN_TONES = ["#DBEAFE", "#E0E7FF", "#BFDBFE", "#C7D2FE"];
 
-const TREES = [60, 190, 330, 480, 640, 790, 930, 1060, 1150];
+const LETTER_KEYFRAMES = WORDMARK_LETTERS.map((_, i) => {
+  const start = (51 + i * 1.45).toFixed(2);
+  const end = (53.6 + i * 1.45).toFixed(2);
+  return `@keyframes zh-l${i} { 0%, ${start}% { stroke-dashoffset: 1 } ${end}%, 100% { stroke-dashoffset: 0 } } .zh-l${i} { animation: zh-l${i} 30s cubic-bezier(0.45, 0, 0.2, 1) infinite }`;
+}).join("\n");
+
+const TOWER_FLOORS = [78, 92, 106, 120, 134, 148, 162, 176];
+const LEFT_WING_FLOORS = [138, 152, 166, 180, 194];
+const RIGHT_WING_FLOORS = [122, 136, 150, 164, 178, 192];
+const TOWER_MULLIONS = [550, 566, 582, 598, 614, 630];
+const LEFT_MULLIONS = [462, 480, 498, 516];
+const RIGHT_MULLIONS = [664, 682, 700, 718];
+const TOWER_HATCH = Array.from({ length: 14 }, (_, i) => i);
+const WING_HATCH = Array.from({ length: 8 }, (_, i) => i);
+const SHADOW_TICKS = Array.from({ length: 24 }, (_, i) => 432 + i * 13.5);
 
 /**
- * Light masthead scene, drawn in code and looped like a short film: a car drives through a town
- * with mountains, hills, trees, traffic lights, cones and barricades, while birds fly overhead.
- * No text and no logos, so the banner copy stays readable.
+ * Minimal architectural pencil-drawing backdrop for Zac Holdings.
+ * Draws very slowly on a seamless 30-second loop over a predominantly crisp white canvas.
  */
 const HeroBackdrop = () => {
   return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+    <div className="absolute inset-0 overflow-hidden pointer-events-none select-none bg-white" aria-hidden="true">
       <style>{`
-        @keyframes scene-scroll { from { transform: translateX(0) } to { transform: translateX(-${TILE}px) } }
-        @keyframes sky-cloud { from { transform: translateX(0) } to { transform: translateX(1700px) } }
-        @keyframes sky-win { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
-        @keyframes car-bob { from { transform: translateY(0) } to { transform: translateY(-1.5px) } }
-        @keyframes car-spin { to { transform: rotate(360deg) } }
-        @keyframes puff { 0% { transform: translate(0,0) scale(.4); opacity: .7 } 100% { transform: translate(-34px,-10px) scale(1.4); opacity: 0 } }
-        @keyframes bird-fly { from { transform: translateX(-60px) } to { transform: translateX(1400px) } }
-        @keyframes bird-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-9px) } }
-        @keyframes bird-flap { 0%,100% { transform: scaleY(1) } 50% { transform: scaleY(-.7) } }
-        @keyframes light-blink { 0%,45% { opacity: 1 } 50%,95% { opacity: .2 } 100% { opacity: 1 } }
-        .scene-layer { animation: scene-scroll linear infinite }
-        .sky-cloud { animation: sky-cloud linear infinite }
-        .sky-win { animation: sky-win 4s ease-in-out infinite }
-        .car-bob { animation: car-bob .45s ease-in-out infinite alternate }
-        .car-wheel { transform-box: fill-box; transform-origin: center; animation: car-spin .5s linear infinite }
-        .car-puff { animation: puff 1.6s ease-out infinite }
-        .bird { animation: bird-fly linear infinite }
-        .bird-bob { animation: bird-bob 2.2s ease-in-out infinite }
-        .bird-wing { transform-box: fill-box; transform-origin: 50% 100%; animation: bird-flap .6s ease-in-out infinite }
-        .light-a { animation: light-blink 6s linear infinite }
-        .light-b { animation: light-blink 6s linear infinite reverse }
+        .zh-scene {
+          animation: zh-scene-fade 30s linear infinite;
+          will-change: opacity;
+        }
+        .zh-stroke {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+          fill: none;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+        }
+        .zh-d0 { animation: zh-d0 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d1 { animation: zh-d1 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d2 { animation: zh-d2 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d3 { animation: zh-d3 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d4 { animation: zh-d4 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d5 { animation: zh-d5 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d6 { animation: zh-d6 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d7 { animation: zh-d7 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d8 { animation: zh-d8 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d9 { animation: zh-d9 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-d10 { animation: zh-d10 30s cubic-bezier(0.42, 0, 0.2, 1) infinite }
+        .zh-draft-fade { opacity: 0; animation: zh-draft-fade 30s ease-in-out infinite }
+        .zh-wash-fade { opacity: 0; animation: zh-wash-fade 30s ease-in-out infinite }
+
+        @keyframes zh-scene-fade {
+          0%, 82% { opacity: 1 }
+          94%, 100% { opacity: 0 }
+        }
+        @keyframes zh-d0 { 0% { stroke-dashoffset: 1 } 14%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d1 { 0%, 6% { stroke-dashoffset: 1 } 20%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d2 { 0%, 12% { stroke-dashoffset: 1 } 30%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d3 { 0%, 19% { stroke-dashoffset: 1 } 36%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d4 { 0%, 26% { stroke-dashoffset: 1 } 42%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d5 { 0%, 31% { stroke-dashoffset: 1 } 48%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d6 { 0%, 36% { stroke-dashoffset: 1 } 52%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d7 { 0%, 42% { stroke-dashoffset: 1 } 57%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d8 { 0%, 46% { stroke-dashoffset: 1 } 61%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d9 { 0%, 49% { stroke-dashoffset: 1 } 54%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-d10 { 0%, 66.5% { stroke-dashoffset: 1 } 71%, 100% { stroke-dashoffset: 0 } }
+        @keyframes zh-draft-fade {
+          0%, 3% { opacity: 0 }
+          18%, 82% { opacity: 0.45 }
+          94%, 100% { opacity: 0 }
+        }
+        @keyframes zh-wash-fade {
+          0%, 40% { opacity: 0 }
+          56%, 82% { opacity: 0.16 }
+          94%, 100% { opacity: 0 }
+        }
+        ${LETTER_KEYFRAMES}
+
         @media (prefers-reduced-motion: reduce) {
-          .scene-layer, .sky-cloud, .sky-win, .car-bob, .car-wheel, .car-puff, .bird, .bird-bob, .bird-wing, .light-a, .light-b { animation: none }
+          .zh-scene, .zh-d0, .zh-d1, .zh-d2, .zh-d3, .zh-d4, .zh-d5, .zh-d6, .zh-d7, .zh-d8, .zh-d9, .zh-d10, .zh-draft-fade, .zh-wash-fade,
+          .zh-l0, .zh-l1, .zh-l2, .zh-l3, .zh-l4, .zh-l5, .zh-l6, .zh-l7, .zh-l8, .zh-l9, .zh-l10 {
+            animation: none !important;
+          }
+          .zh-stroke { stroke-dashoffset: 0 !important }
+          .zh-draft-fade { opacity: 0.4 !important }
+          .zh-wash-fade { opacity: 0.14 !important }
+          .zh-scene { opacity: 0.9 !important }
         }
       `}</style>
 
-      {/* sun glow + clouds */}
-      <div className="absolute right-[10%] top-4 h-20 w-20 rounded-full bg-amber-200/60 blur-2xl" />
-      <div className="sky-cloud absolute -left-52 top-[10%] opacity-90" style={{ animationDuration: "110s" }}>
-        <div className="relative h-9 w-40"><span className="absolute bottom-0 left-0 h-7 w-40 rounded-full bg-white" /><span className="absolute bottom-3 left-8 h-9 w-16 rounded-full bg-white" /><span className="absolute bottom-2 left-20 h-7 w-14 rounded-full bg-white" /></div>
-      </div>
-      <div className="sky-cloud absolute -left-52 top-[30%] opacity-70" style={{ animationDuration: "160s", animationDelay: "-70s" }}>
-        <div className="relative h-8 w-28"><span className="absolute bottom-0 left-0 h-6 w-28 rounded-full bg-white" /><span className="absolute bottom-2 left-6 h-7 w-12 rounded-full bg-white" /></div>
-      </div>
-
-      {/* birds */}
-      {[
-        { top: "14%", dur: 26, delay: -4, scale: 1 },
-        { top: "22%", dur: 32, delay: -15, scale: 0.8 },
-        { top: "9%", dur: 38, delay: -27, scale: 0.65 },
-      ].map((b, i) => (
-        <div key={i} className="bird absolute left-0 z-[1]" style={{ top: b.top, animationDuration: `${b.dur}s`, animationDelay: `${b.delay}s` }}>
-          <div className="bird-bob" style={{ transform: `scale(${b.scale})`, animationDelay: `${-i * 0.7}s` }}>
-            <svg width="26" height="12" viewBox="0 0 26 12">
-              <path className="bird-wing" d="M1 9 Q7 0 13 8 Q19 0 25 9" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" style={{ animationDelay: `${-i * 0.2}s` }} />
-            </svg>
-          </div>
-        </div>
-      ))}
-
-      {/* mountains (slowest) */}
-      <ScrollLayer height={170} bottom={30} dur={160} z={1}>
-        {mountain(130, 70, 130, 170, "#C7D2FE", false)}
-        {mountain(360, 30, 160, 170, "#C7D2FE")}
-        {mountain(640, 80, 160, 170, "#C7D2FE", false)}
-        {mountain(910, 25, 170, 170, "#C7D2FE")}
-        {mountain(1110, 90, 90, 170, "#C7D2FE", false)}
-        {mountain(210, 95, 120, 170, "#BFDBFE", false)}
-        {mountain(560, 100, 130, 170, "#BFDBFE", false)}
-        {mountain(960, 95, 140, 170, "#BFDBFE", false)}
-      </ScrollLayer>
-
-      {/* hills */}
-      <ScrollLayer height={80} bottom={30} dur={90} z={2}>
-        <ellipse cx="170" cy="80" rx="150" ry="60" fill="#DBEAFE" />
-        <ellipse cx="440" cy="80" rx="170" ry="70" fill="#E0E7FF" />
-        <ellipse cx="720" cy="80" rx="150" ry="55" fill="#DBEAFE" />
-        <ellipse cx="1000" cy="80" rx="180" ry="65" fill="#E0E7FF" />
-      </ScrollLayer>
-
-      {/* town */}
-      <ScrollLayer height={120} bottom={28} dur={48} z={3}>
-        {TOWN.map(([x, w, h, kind], i) => {
-          const y = 120 - h;
-          const rows = Math.max(Math.floor((h - 10) / 14), 1);
-          const cols = w >= 60 ? 3 : 2;
-          const gapX = (w - cols * 7) / (cols + 1);
-          return (
-            <g key={i}>
-              <rect x={x} y={y} width={w} height={h} rx={4} fill={TOWN_TONES[i % TOWN_TONES.length]} />
-              {kind === "h" && <polygon points={`${x - 4},${y + 1} ${x + w / 2},${y - 16} ${x + w + 4},${y + 1}`} fill="#C7D2FE" />}
-              {Array.from({ length: kind === "h" ? 1 : rows }).map((_, r) =>
-                Array.from({ length: cols }).map((__, c) => {
-                  const lit = (i + r * 2 + c * 3) % 3 !== 0;
-                  return (
-                    <rect
-                      key={`${r}-${c}`}
-                      x={x + gapX + c * (7 + gapX)}
-                      y={y + 10 + r * 14}
-                      width={7}
-                      height={7}
-                      rx={1.5}
-                      fill={lit ? "#FCD34D" : "#FFFFFF"}
-                      opacity={lit ? 0.65 : 0.7}
-                      className={lit ? "sky-win" : undefined}
-                      style={lit ? { animationDelay: `${((i * 7 + r * 3 + c * 5) % 11) * 0.6}s`, animationDuration: `${3 + ((i + r + c) % 4)}s` } : undefined}
-                    />
-                  );
-                })
-              )}
-            </g>
-          );
-        })}
-      </ScrollLayer>
-
-      {/* roadside trees */}
-      <ScrollLayer height={64} bottom={26} dur={26} z={4}>
-        {TREES.map((x, i) =>
-          i % 2 === 0 ? (
-            <g key={i}>
-              <rect x={x - 2} y={40} width={4} height={24} fill="#94A3B8" />
-              <circle cx={x} cy={30} r={17} fill="#6EE7B7" />
-              <circle cx={x - 9} cy={38} r={11} fill="#A7F3D0" />
-            </g>
-          ) : (
-            <g key={i}>
-              <rect x={x - 2} y={48} width={4} height={16} fill="#94A3B8" />
-              <polygon points={`${x},4 ${x - 15},34 ${x + 15},34`} fill="#A7F3D0" />
-              <polygon points={`${x},20 ${x - 19},52 ${x + 19},52`} fill="#6EE7B7" />
-            </g>
-          )
-        )}
-      </ScrollLayer>
-
-      {/* road + traffic lights (same speed as the cones below) */}
-      <ScrollLayer height={92} bottom={0} dur={6} z={5}>
-        {[360, 960].map((x, i) => (
-          <g key={x}>
-            <rect x={x - 2} y={14} width={4} height={48} fill="#94A3B8" />
-            <rect x={x - 7} y={4} width={14} height={32} rx={4} fill="#475569" />
-            <circle cx={x} cy={11} r={3.2} fill="#FB7185" className={i === 0 ? "light-a" : "light-b"} />
-            <circle cx={x} cy={20} r={3.2} fill="#FCD34D" opacity={0.35} />
-            <circle cx={x} cy={29} r={3.2} fill="#34D399" className={i === 0 ? "light-b" : "light-a"} />
+      <svg
+        className="w-full h-full block"
+        viewBox="0 0 1200 260"
+        preserveAspectRatio="xMidYMax slice"
+      >
+        <g className="zh-scene">
+          {/* Very faint drafting compass arc & architectural axis guides */}
+          <g className="zh-draft-fade" stroke="#CBD5E1" strokeWidth="0.7" fill="none">
+            <path d="M472 186 A132 132 0 0 1 708 186" strokeDasharray="3 5" />
+            <line x1="590" y1="8" x2="590" y2="218" strokeDasharray="2 6" />
+            <line x1="364" y1="126" x2="438" y2="126" strokeDasharray="2 5" />
+            <line x1="744" y1="112" x2="816" y2="112" strokeDasharray="2 5" />
+            <path d="M584 22 H596 M444 108 V116 M740 94 V102" strokeDasharray="none" />
           </g>
-        ))}
-        <rect x="0" y="62" width={TILE} height="30" fill="#CBD5E1" />
-        <rect x="0" y="62" width={TILE} height="4" fill="#E2E8F0" />
-        {Array.from({ length: 12 }).map((_, i) => (
-          <rect key={i} x={i * 100 + 20} y={78} width={46} height={3} rx={1.5} fill="#FFFFFF" />
-        ))}
-      </ScrollLayer>
 
-      {/* car */}
-      <div className="absolute z-[6] left-[52%] bottom-[12px] car-bob">
-        <svg width="112" height="46" viewBox="0 0 112 46" className="overflow-visible">
-          <circle className="car-puff" cx="6" cy="36" r="5" fill="#FFFFFF" />
-          <circle className="car-puff" cx="6" cy="36" r="5" fill="#FFFFFF" style={{ animationDelay: "-0.8s" }} />
-          <path d="M6 32 Q6 24 16 22 L30 11 Q34 7 40 7 H72 Q78 7 82 11 L94 22 Q106 24 106 32 V36 H6 Z" fill="#2563EB" />
-          <path d="M34 21 L41 11 H54 V21 Z" fill="#DBEAFE" />
-          <path d="M59 21 V11 H71 L80 21 Z" fill="#DBEAFE" />
-          <rect x="6" y="31" width="100" height="3" fill="#1E3A8A" opacity="0.35" />
-          <circle cx="102" cy="28" r="3" fill="#FCD34D" />
-          <circle cx="9" cy="28" r="2.5" fill="#FB7185" />
-          {[30, 84].map((cx) => (
-            <g key={cx}>
-              <circle cx={cx} cy={36} r={9} fill="#1E293B" />
-              <g className="car-wheel">
-                <circle cx={cx} cy={36} r={4} fill="#CBD5E1" />
-                <rect x={cx - 0.8} y={32.5} width={1.6} height={7} fill="#64748B" />
-                <rect x={cx - 3.5} y={35.2} width={7} height={1.6} fill="#64748B" />
-              </g>
-            </g>
-          ))}
-        </svg>
-      </div>
-
-      {/* foreground: cones + barricades (pass in front of the car) */}
-      <ScrollLayer height={34} bottom={0} dur={6} z={7}>
-        {[260, 290, 320].map((x) => (
-          <g key={x}>
-            <polygon points={`${x},12 ${x - 7},32 ${x + 7},32`} fill="#FBBF24" />
-            <polygon points={`${x - 3.5},20 ${x + 3.5},20 ${x + 5},25 ${x - 5},25`} fill="#FFFFFF" />
-            <rect x={x - 9} y={31} width={18} height={3} rx={1} fill="#F59E0B" />
+          {/* Subtle graphite paper-wash on shaded tower faces */}
+          <g className="zh-wash-fade" fill="#94A3B8">
+            <polygon points="616,50 646,42 646,212 616,212" />
+            <polygon points="714,111 740,118 740,212 714,212" />
+            <polygon points="444,128 466,126 466,212 444,212" />
           </g>
-        ))}
-        <g>
-          <rect x="640" y="8" width="64" height="12" rx="2" fill="#FFFFFF" />
-          {[0, 1, 2, 3].map((i) => (
-            <polygon key={i} points={`${644 + i * 16},8 ${652 + i * 16},8 ${644 + i * 16 + 4},20 ${644 + i * 16 - 4},20`} fill="#FB7185" />
-          ))}
-          <rect x="646" y="20" width="3" height="14" fill="#94A3B8" />
-          <rect x="695" y="20" width="3" height="14" fill="#94A3B8" />
+
+          {/* Horizon & hand-drawn double ground baseline */}
+          <g stroke="#94A3B8">
+            <line pathLength="1" className="zh-stroke zh-d0" x1="190" y1="212" x2="990" y2="212" strokeWidth="1.05" opacity="0.52" />
+            <line pathLength="1" className="zh-stroke zh-d0" x1="250" y1="214.2" x2="930" y2="213.8" strokeWidth="0.6" opacity="0.32" />
+          </g>
+
+          {/* Ultra-light distant flanking buildings for depth */}
+          <g stroke="#CBD5E1" strokeWidth="0.8" opacity="0.65">
+            <path pathLength="1" className="zh-stroke zh-d4" d="M394 212 V162 L444 156" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="406" y1="176" x2="434" y2="174" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="406" y1="190" x2="434" y2="188" />
+            <path pathLength="1" className="zh-stroke zh-d4" d="M792 212 V156 L740 150" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="750" y1="170" x2="778" y2="172" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="750" y1="184" x2="778" y2="186" />
+          </g>
+
+          {/* Left wing (East Pavilion) outline + subtle pencil overshoots */}
+          <g stroke="#78879B" opacity="0.52">
+            <path pathLength="1" className="zh-stroke zh-d1" d="M444 212 V128 L534 118" strokeWidth="1.1" />
+            <line pathLength="1" className="zh-stroke zh-d1" x1="438" y1="128.6" x2="540" y2="117.3" strokeWidth="0.7" opacity="0.55" />
+            <line pathLength="1" className="zh-stroke zh-d1" x1="452" y1="212" x2="452" y2="127" strokeWidth="0.65" opacity="0.45" />
+          </g>
+
+          {/* Central flagship tower (Zac Holdings HQ) */}
+          <g stroke="#475569" opacity="0.58">
+            <path pathLength="1" className="zh-stroke zh-d2" d="M534 212 V66 L646 42 V212" strokeWidth="1.35" />
+            <path pathLength="1" className="zh-stroke zh-d2" d="M536.5 212 V68.2 L643.5 45 V212" strokeWidth="0.6" opacity="0.4" />
+            <line pathLength="1" className="zh-stroke zh-d2" x1="524" y1="68.2" x2="658" y2="39.4" strokeWidth="0.65" opacity="0.42" />
+            <line pathLength="1" className="zh-stroke zh-d2" x1="646" y1="31" x2="646" y2="54" strokeWidth="0.6" opacity="0.38" />
+          </g>
+
+          {/* Rooftop penthouse, crown setback & spire + Right wing (West Atrium) */}
+          <g stroke="#64748B" opacity="0.54">
+            <path pathLength="1" className="zh-stroke zh-d3" d="M558 60.5 V46 L628 32 V45.5" strokeWidth="0.95" />
+            <line pathLength="1" className="zh-stroke zh-d3" x1="612" y1="35" x2="612" y2="16" strokeWidth="1.05" />
+            <line pathLength="1" className="zh-stroke zh-d3" x1="606" y1="36.2" x2="606" y2="25" strokeWidth="0.6" opacity="0.55" />
+            <path pathLength="1" className="zh-stroke zh-d3" d="M646 102 L714 111 L740 118 V212" strokeWidth="1.15" />
+            <line pathLength="1" className="zh-stroke zh-d3" x1="646" y1="106" x2="744" y2="122" strokeWidth="0.6" opacity="0.45" />
+            <line pathLength="1" className="zh-stroke zh-d3" x1="714" y1="111" x2="714" y2="212" strokeWidth="0.75" opacity="0.48" />
+          </g>
+
+          {/* Entrance canopy, slender columns & plaza portal */}
+          <g stroke="#64748B" opacity="0.54">
+            <path pathLength="1" className="zh-stroke zh-d4" d="M518 190 H662 M522 194 H658" strokeWidth="0.95" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="536" y1="194" x2="536" y2="212" strokeWidth="0.8" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="564" y1="194" x2="564" y2="212" strokeWidth="0.8" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="616" y1="194" x2="616" y2="212" strokeWidth="0.8" />
+            <line pathLength="1" className="zh-stroke zh-d4" x1="644" y1="194" x2="644" y2="212" strokeWidth="0.8" />
+            <path pathLength="1" className="zh-stroke zh-d4" d="M578 212 V200 A12 10 0 0 1 602 200 V212" strokeWidth="0.9" />
+          </g>
+
+          {/* Horizontal floor slabs & ribbon windows */}
+          <g stroke="#94A3B8" strokeWidth="0.7" opacity="0.48">
+            {TOWER_FLOORS.map((y) => (
+              <line key={`tf-${y}`} pathLength="1" className="zh-stroke zh-d5" x1="538" y1={y} x2="642" y2={y - 3.5} />
+            ))}
+            {LEFT_WING_FLOORS.map((y) => (
+              <line key={`lf-${y}`} pathLength="1" className="zh-stroke zh-d5" x1="450" y1={y} x2="530" y2={y - 2} />
+            ))}
+            {RIGHT_WING_FLOORS.map((y) => (
+              <line key={`rf-${y}`} pathLength="1" className="zh-stroke zh-d5" x1="650" y1={y} x2="734" y2={y + 2} />
+            ))}
+          </g>
+
+          {/* Vertical curtain-wall mullions */}
+          <g stroke="#94A3B8" strokeWidth="0.6" opacity="0.38">
+            {TOWER_MULLIONS.map((x) => {
+              const topY = 66 - ((x - 534) / 112) * 24;
+              return <line key={`tm-${x}`} pathLength="1" className="zh-stroke zh-d6" x1={x} y1={topY + 2} x2={x} y2="188" />;
+            })}
+            {LEFT_MULLIONS.map((x) => {
+              const topY = 128 - ((x - 444) / 90) * 10;
+              return <line key={`lm-${x}`} pathLength="1" className="zh-stroke zh-d6" x1={x} y1={topY + 2} x2={x} y2="210" />;
+            })}
+            {RIGHT_MULLIONS.map((x) => {
+              const topY = x <= 714 ? 102 + ((x - 646) / 68) * 9 : 111 + ((x - 714) / 26) * 7;
+              return <line key={`rm-${x}`} pathLength="1" className="zh-stroke zh-d6" x1={x} y1={topY + 1} x2={x} y2="210" />;
+            })}
+          </g>
+
+          {/* Fine diagonal graphite cross-hatching on shaded facades */}
+          <g stroke="#94A3B8" strokeWidth="0.55" opacity="0.4">
+            {TOWER_HATCH.map((i) => {
+              const y = 60 + i * 10.5;
+              return <line key={`th-${i}`} pathLength="1" className="zh-stroke zh-d7" x1="617" y1={y} x2="644" y2={y - 12} />;
+            })}
+            {WING_HATCH.map((i) => {
+              const y = 126 + i * 10.5;
+              return <line key={`wh-${i}`} pathLength="1" className="zh-stroke zh-d7" x1="715" y1={y} x2="738" y2={y - 9} />;
+            })}
+            {SHADOW_TICKS.map((x, i) => (
+              <line key={`st-${i}`} pathLength="1" className="zh-stroke zh-d7" x1={x} y1="215.5" x2={x + 6} y2="219.5" opacity="0.32" />
+            ))}
+          </g>
+
+          {/* Minimalist architect's sketched trees & plaza steps */}
+          <g stroke="#64748B" strokeWidth="0.75" opacity="0.42">
+            {/* Left tree */}
+            <path pathLength="1" className="zh-stroke zh-d8" d="M416 212 V190 M416 198 L410 192 M416 195 L423 189" />
+            <path pathLength="1" className="zh-stroke zh-d8" d="M416 170 C406 170 401 180 404 188 C407 195 424 195 428 188 C432 180 426 170 416 170" />
+            <path pathLength="1" className="zh-stroke zh-d8" d="M408 179 C411 174 420 174 424 180" opacity="0.55" />
+            {/* Right tree */}
+            <path pathLength="1" className="zh-stroke zh-d8" d="M768 212 V188 M768 197 L761 190 M768 194 L774 188" />
+            <path pathLength="1" className="zh-stroke zh-d8" d="M768 168 C758 168 753 177 756 186 C759 193 777 193 780 186 C783 177 778 168 768 168" />
+            <path pathLength="1" className="zh-stroke zh-d8" d="M760 177 C764 172 773 172 776 178" opacity="0.55" />
+            {/* Foreground plaza step */}
+            <line pathLength="1" className="zh-stroke zh-d8" x1="506" y1="216.5" x2="674" y2="216.5" strokeWidth="0.65" opacity="0.5" />
+          </g>
+
+          {/* Architectural wordmark: ZAC HOLDINGS drawn smoothly left-to-right */}
+          <g stroke="#475569" strokeWidth="1.2" opacity="0.6">
+            <line pathLength="1" className="zh-stroke zh-d9" x1="434" y1="236.5" x2="476" y2="236.5" strokeWidth="0.7" opacity="0.55" />
+            <g transform="translate(492 230)">
+              {WORDMARK_LETTERS.map((letter, i) => (
+                <path
+                  key={i}
+                  pathLength="1"
+                  className={`zh-stroke zh-l${i}`}
+                  transform={`translate(${letter.x} 0)`}
+                  d={letter.d}
+                />
+              ))}
+            </g>
+            <line pathLength="1" className="zh-stroke zh-d10" x1="704" y1="236.5" x2="746" y2="236.5" strokeWidth="0.7" opacity="0.55" />
+          </g>
         </g>
-        {[1010, 1040].map((x) => (
-          <g key={x}>
-            <polygon points={`${x},12 ${x - 7},32 ${x + 7},32`} fill="#FBBF24" />
-            <polygon points={`${x - 3.5},20 ${x + 3.5},20 ${x + 5},25 ${x - 5},25`} fill="#FFFFFF" />
-            <rect x={x - 9} y={31} width={18} height={3} rx={1} fill="#F59E0B" />
-          </g>
-        ))}
-      </ScrollLayer>
+      </svg>
     </div>
   );
 };
@@ -423,11 +442,13 @@ export default function DashboardPage() {
   const safeAnnouncementIndex = activeAnnouncementIndex % (visibleAnnouncements.length || 1);
 
   const currentEmployee = employees.find((e) => e.id === employeeId);
-  const firstName = currentEmployee?.name
-    ? currentEmployee.name.split(" ")[0]
-    : user?.email
-    ? user.email.split("@")[0].toUpperCase()
-    : "USER";
+  const nameParts = currentEmployee?.name?.trim().split(/\s+/).filter(Boolean) || [];
+  const lastName =
+    nameParts.length > 0
+      ? nameParts[nameParts.length - 1]
+      : user?.email
+      ? user.email.split("@")[0].toUpperCase()
+      : "USER";
 
   useEffect(() => {
     const openAnnouncements = () => setIsAnnouncementModalOpen(true);
@@ -756,13 +777,13 @@ export default function DashboardPage() {
     <>
       <div className="max-w-[1200px] mx-auto space-y-6 sm:space-y-8 relative z-0">
         {/* ========== MASTHEAD (compact, fixed height) ========== */}
-        <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-blue-50 via-white to-indigo-50 border border-blue-100 text-slate-900 shadow-sm">
+        <section className="relative overflow-hidden rounded-[2rem] bg-white border border-slate-200 text-slate-900 shadow-sm">
           <div className="relative">
           <HeroBackdrop />
 
           <div className="relative z-10 grid lg:grid-cols-[1fr_auto] gap-5 lg:gap-12 items-end px-6 sm:px-10 pt-6 sm:pt-7 pb-20 sm:pb-24 min-h-[210px] sm:min-h-[230px]">
             <div>
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.05] text-slate-900">Welcome, {firstName}.</h1>
+              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.05] text-slate-900">Welcome, {lastName}.</h1>
               <p className="text-[13px] sm:text-[14px] font-medium text-slate-500 mt-2">{viewSub}</p>
 
               {isAdmin && !activeWorkspace && (
@@ -823,7 +844,7 @@ export default function DashboardPage() {
 
           {/* announcement ticker */}
           {shownAnnouncement && (
-            <div className="relative border-t border-blue-100 bg-white/70 backdrop-blur-sm px-4 sm:px-10 py-2.5 flex items-center gap-3">
+            <div className="relative border-t border-slate-200/80 bg-white/85 backdrop-blur-sm px-4 sm:px-10 py-2.5 flex items-center gap-3">
               <Megaphone className="h-4 w-4 text-blue-600 shrink-0" />
               <AnimatePresence mode="wait">
                 <motion.p
