@@ -158,7 +158,6 @@ export default function LoginPage() {
   const [selectedCompany, setSelectedCompany] = useState("");
   const [companiesDb, setCompaniesDb] = useState<{ id: number, name: string, logo_url: string | null, business_type: string }[]>([]);
   const [headUsers, setHeadUsers] = useState<{ name: string, email: string }[]>([]);
-  const [adminEmail, setAdminEmail] = useState("admin@zacholdings.com");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -214,10 +213,7 @@ export default function LoginPage() {
         const { data: compData } = await supabase.from('companies').select('id, name, logo_url, business_type');
         if (compData) setCompaniesDb(compData);
 
-        const { data: adminData } = await supabase.from('employees').select('email').eq('access_level', 'admin').limit(1).single();
-        if (adminData && adminData.email) {
-          setAdminEmail(adminData.email);
-        }
+        
       } catch (e) {
         console.error("Failed to load initial data", e);
       }
@@ -242,50 +238,22 @@ export default function LoginPage() {
 
   // --- UPDATED: Company Selection fetches all Heads, Directors, and Admins dynamically ---
   const handleCompanySelect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedCompany) return;
+  e.preventDefault();
+  if (!selectedCompany) return;
+  setError("");
 
-    if (selectedRole === 'head') {
-      if (activeCompanyObj) {
-        // Fetch users directly assigned to the company as head, director, or admin
-        const { data: legacyData } = await supabase
-          .from('employees')
-          .select('name, email')
-          .eq('company_id', activeCompanyObj.id)
-          .in('access_level', ['head', 'director', 'admin']);
-          
-        // Fetch users assigned via the multi-company roles junction table
-        const { data: junctionData } = await supabase
-          .from('employee_company_roles')
-          .select('employees(name, email)')
-          .eq('company_id', activeCompanyObj.id)
-          .in('access_level', ['head', 'director', 'admin']);
-          
-        const junctionHeads = (junctionData || [])
-          .map((row: any) => row.employees)
-          .flat()
-          .filter(Boolean);
-          
-        const combined = [...(legacyData || []), ...junctionHeads];
-        
-        // Ensure no duplicate dropdown options by filtering unique emails
-        const uniqueHeads = Array.from(new Map(combined.map(item => [item.email, item])).values());
+  if (selectedRole === "head" && activeCompanyObj) {
+    const { data, error } = await supabase.rpc("get_login_heads", { p_company: activeCompanyObj.id });
+    const heads = (data || []) as { name: string; email: string }[];
+    setHeadUsers(heads);
+    setEmail(heads.length === 1 ? heads[0].email : "");
+    if (error) setError("Could not load profiles. Please try again.");
+    else if (!heads.length) setError("No head profile found for this company.");
+  }
 
-        if (uniqueHeads.length > 0) {
-          setHeadUsers(uniqueHeads);
-          // Auto-select if there is only 1, otherwise leave blank to force user dropdown choice
-          if (uniqueHeads.length === 1) setEmail(uniqueHeads[0].email);
-          else setEmail("");
-        } else {
-          setHeadUsers([]);
-          setEmail("");
-        }
-      }
-    }
-    
-    setDirection(1);
-    setStep(3);
-  };
+  setDirection(1);
+  setStep(3);
+};
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault(); 

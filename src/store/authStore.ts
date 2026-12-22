@@ -72,7 +72,7 @@ export const useAuthStore = create<AuthState>()(
         
         const parsedCompanyId = selectedCompanyId ? Number(selectedCompanyId) : null;
         const initialCompanyId = parsedCompanyId || emp?.company_id || null;
-        const initialRole = selectedRole || emp?.access_level || 'user';
+        const initialRole = emp?.access_level || 'user';
 
         set({ 
           user: auth.user, 
