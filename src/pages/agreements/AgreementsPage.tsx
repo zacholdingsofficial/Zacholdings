@@ -26,9 +26,25 @@ import {
   Edit2,
   Eye,
   Lock,
+  ShieldCheck,
 } from "lucide-react";
 
 type ClauseItem = { id: number; title: string; text: string };
+
+type AgreementType =
+  | "staff_nda"
+  | "partner_agreement"
+  | "client_service"
+  | "vendor_freelancer"
+  | "radix_nda";
+
+const AGREEMENT_TYPE_LABELS: Record<AgreementType, string> = {
+  staff_nda: "Staff NDA (Login Gate)",
+  partner_agreement: "Partner Agreement (Login Gate)",
+  client_service: "Client Service Agreement",
+  vendor_freelancer: "Vendor / Freelancer",
+  radix_nda: "RADIX NDA",
+};
 
 type ParsedAgreementContent = {
   header: { showMaster: boolean; showCompany: boolean; showClient: boolean };
@@ -53,7 +69,7 @@ function safeParseAgreementContent(raw?: string | null): ParsedAgreementContent 
       };
     }
   } catch {
-    // Plain-text fallback (e.g., draft generated from Lead Pipeline)
+    // Plain-text fallback
   }
   return {
     header: defaultHeader,
@@ -112,7 +128,6 @@ const compressImage = async (
   });
 };
 
-// --- INLINE SIGNATURE PAD COMPONENT ---
 function SignaturePad({
   onChange,
   initialValue,
@@ -194,12 +209,12 @@ function SignaturePad({
 
   return (
     <div className="space-y-3">
-      <div className="border-2 border-slate-200 border-dashed rounded-xl overflow-hidden bg-white touch-none">
+      <div className="overflow-hidden rounded-xl border-2 border-dashed border-slate-200 bg-white touch-none">
         <canvas
           ref={canvasRef}
           width={600}
           height={200}
-          className="w-full h-[150px] cursor-crosshair"
+          className="h-[150px] w-full cursor-crosshair"
           onMouseDown={startDrawing}
           onMouseMove={draw}
           onMouseUp={stopDrawing}
@@ -209,12 +224,12 @@ function SignaturePad({
           onTouchEnd={stopDrawing}
         />
       </div>
-      <div className="flex justify-between items-center px-1">
+      <div className="flex items-center justify-between px-1">
         <p className="text-[11px] text-slate-400">Draw signature inside the box</p>
         <button
           type="button"
           onClick={clear}
-          className="text-[12px] font-bold text-rose-500 hover:text-rose-700 transition-colors"
+          className="text-[12px] font-bold text-rose-600 transition-colors hover:text-rose-700"
         >
           Clear
         </button>
@@ -266,22 +281,19 @@ export default function AgreementsPage() {
   const isHead = role === "head";
   const isOpsManager = role === "ops_manager";
   const canManageAgreements = isAdmin || isHead || isOpsManager;
-  const canManageTemplates = isAdmin; // Matches agreement_templates_admin_write RLS
-  const canDeleteAgreements = isAdmin; // Matches client_agreements_delete_admin RLS
+  const canManageTemplates = isAdmin;
+  const canDeleteAgreements = isAdmin;
 
   const [localCompanyId, setLocalCompanyId] = useState<string | null>(
     activeWorkspace ? activeWorkspace.toString() : null
   );
 
-  // Sync admin workspace changes cleanly
   useEffect(() => {
     if (isAdmin) {
       setLocalCompanyId(activeWorkspace ? activeWorkspace.toString() : null);
     }
   }, [isAdmin, activeWorkspace]);
 
-  // Parent Company 'head' rolls down across child sub-brands;
-  // ops_manager stays strictly isolated to their assigned company.
   const scopeCompanyIds = useMemo<number[]>(() => {
     if (isAdmin) return companies.map((c: any) => Number(c.id));
     if (!companyId) return [];
@@ -326,11 +338,16 @@ export default function AgreementsPage() {
   const [generateStep, setGenerateStep] = useState<1 | 2>(1);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Template Editor State (Global Admin only)
+  // Template Editor State
   const [editingTemplateId, setEditingTemplateId] = useState<number | null>(
     null
   );
   const [templateTitle, setTemplateTitle] = useState("");
+  const [templateType, setTemplateType] =
+    useState<AgreementType>("client_service");
+  const [templateVersion, setTemplateVersion] = useState(1);
+  const [requireReacceptance, setRequireReacceptance] = useState(false);
+  const [templateActive, setTemplateActive] = useState(true);
   const [templateHeader, setTemplateHeader] = useState({
     showMaster: true,
     showCompany: true,
@@ -338,7 +355,7 @@ export default function AgreementsPage() {
   });
   const [templateClauses, setTemplateClauses] = useState<ClauseItem[]>([]);
 
-  // Generation / Editing Agreement State
+  // Agreement Editor State
   const [editingAgreementId, setEditingAgreementId] = useState<string | null>(
     null
   );
@@ -404,17 +421,16 @@ export default function AgreementsPage() {
     (p: any) => p.id.toString() === generateForm.project_id
   );
 
-  // Guard unauthorized roles (Staff & Central Marketing)
   if (!canManageAgreements) {
     return (
-      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
           <Lock className="h-5 w-5" />
         </div>
-        <h2 className="text-lg font-bold text-slate-900">
+        <h2 className="text-base font-bold text-[#0f172a]">
           Agreements Access Restricted
         </h2>
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-1.5 text-sm text-slate-500">
           Only Global Admins, Company Leads, and Ops Managers can access legal
           agreements and templates.
         </p>
@@ -422,7 +438,6 @@ export default function AgreementsPage() {
     );
   }
 
-  // --- TEMPLATE EDITOR ACTIONS (GLOBAL ADMIN ONLY) ---
   const applySkeleton = (type: "blank" | "nda" | "service") =>
     setTemplateClauses(JSON.parse(JSON.stringify(SKELETONS[type])));
   const addClause = () =>
@@ -437,10 +452,27 @@ export default function AgreementsPage() {
       templateClauses.map((c) => (c.id === id ? { ...c, [field]: value } : c))
     );
 
+  const openNewTemplate = () => {
+    if (!canManageTemplates) return;
+    setEditingTemplateId(null);
+    setTemplateTitle("");
+    setTemplateType("client_service");
+    setTemplateVersion(1);
+    setRequireReacceptance(false);
+    setTemplateActive(true);
+    setTemplateClauses([]);
+    setTemplateHeader({ showMaster: true, showCompany: true, showClient: true });
+    setIsTemplateModalOpen(true);
+  };
+
   const handleEditTemplate = (template: any) => {
     if (!canManageTemplates) return;
     const payload = safeParseAgreementContent(template.content);
     setTemplateTitle(template.title);
+    setTemplateType((template.agreement_type || "client_service") as AgreementType);
+    setTemplateVersion(Number(template.version || 1));
+    setRequireReacceptance(Boolean(template.require_reacceptance));
+    setTemplateActive(template.is_active !== false);
     setTemplateHeader(payload.header);
     setTemplateClauses(payload.clauses);
     setEditingTemplateId(template.id);
@@ -462,11 +494,19 @@ export default function AgreementsPage() {
 
     try {
       if (editingTemplateId) {
+        const nextVersion = requireReacceptance
+          ? templateVersion + 1
+          : templateVersion;
         const { error } = await supabase
           .from("agreement_templates")
           .update({
             title: templateTitle.trim(),
+            agreement_type: templateType,
+            version: nextVersion,
+            require_reacceptance: requireReacceptance,
+            is_active: templateActive,
             content: JSON.stringify(payload),
+            updated_at: new Date().toISOString(),
           })
           .eq("id", editingTemplateId);
         if (error) throw error;
@@ -475,6 +515,10 @@ export default function AgreementsPage() {
           {
             company_id: parseInt(effectiveCompanyId, 10),
             title: templateTitle.trim(),
+            agreement_type: templateType,
+            version: 1,
+            require_reacceptance: requireReacceptance,
+            is_active: templateActive,
             content: JSON.stringify(payload),
           },
         ]);
@@ -482,9 +526,6 @@ export default function AgreementsPage() {
       }
 
       await fetchAllData();
-      setTemplateTitle("");
-      setTemplateClauses([]);
-      setTemplateHeader({ showMaster: true, showCompany: true, showClient: true });
       setEditingTemplateId(null);
       setIsTemplateModalOpen(false);
     } catch (error: any) {
@@ -505,7 +546,6 @@ export default function AgreementsPage() {
     else await fetchAllData();
   };
 
-  // --- AGREEMENT ACTIONS ---
   const handleEditAgreement = (agreement: any) => {
     setEditingAgreementId(agreement.id);
     setGenerateForm({
@@ -632,6 +672,13 @@ export default function AgreementsPage() {
       }
 
       const finalTitle = draftTitle.trim() || "Client Agreement";
+      const agType =
+        selectedTemplate?.agreement_type ||
+        existingAgreement?.agreement_type ||
+        "client_service";
+      const agVersion = Number(
+        selectedTemplate?.version || existingAgreement?.template_version || 1
+      );
 
       if (editingAgreementId) {
         const { error } = await supabase
@@ -640,6 +687,8 @@ export default function AgreementsPage() {
             customer_id: selectedCustomer.id,
             project_id: selectedProject?.id || null,
             template_id: selectedTemplate?.id || null,
+            agreement_type: agType,
+            template_version: agVersion,
             title: finalTitle,
             content: JSON.stringify(finalPayload),
           })
@@ -652,6 +701,8 @@ export default function AgreementsPage() {
             customer_id: selectedCustomer.id,
             project_id: selectedProject?.id || null,
             template_id: selectedTemplate?.id || null,
+            agreement_type: agType,
+            template_version: agVersion,
             title: finalTitle,
             content: JSON.stringify(finalPayload),
             created_by: employeeId,
@@ -701,7 +752,6 @@ export default function AgreementsPage() {
             .clause { margin-bottom: 20px; }
             .clause h3 { font-size: 16px; margin: 0 0 5px 0; }
             .clause p { font-size: 14px; margin: 0; text-align: justify; white-space: pre-wrap; }
-
             .print-header-layout { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 1.5rem; margin-bottom: 2rem; gap: 1rem; }
             .print-logo-box { width: 33.33%; display: flex; flex-direction: column; }
             .print-logo-left { align-items: flex-start; text-align: left; }
@@ -709,7 +759,6 @@ export default function AgreementsPage() {
             .print-logo-right { align-items: flex-end; text-align: right; }
             .print-img { height: 48px; width: auto; max-width: 140px; object-fit: contain; margin-bottom: 8px; }
             .print-brand-name { font-size: 11px; font-weight: bold; color: #334155; text-transform: uppercase; letter-spacing: 0.05em; }
-
             .print-sig-block { margin-top: 60px; display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 20px; page-break-inside: avoid; }
             .print-sig-col { display: flex; flex-direction: column; align-items: center; }
             .print-sig-img { height: 64px; max-width: 150px; object-fit: contain; margin-bottom: 10px; }
@@ -821,7 +870,7 @@ export default function AgreementsPage() {
       <div
         className={`${
           !isPrintPreview
-            ? "bg-white border border-slate-200 shadow-sm mx-auto w-full max-w-[800px] min-h-[800px] p-8 sm:p-12 relative flex flex-col"
+            ? "relative mx-auto flex min-h-[800px] w-full max-w-[800px] flex-col border border-slate-200 bg-white p-8 shadow-sm sm:p-12"
             : ""
         }`}
         ref={
@@ -832,14 +881,13 @@ export default function AgreementsPage() {
             : null
         }
       >
-        {/* HEADER BLOCK */}
-        <div className="print-header-layout flex items-end justify-between border-b-2 border-slate-100 pb-6 mb-8 shrink-0 w-full gap-4">
+        <div className="print-header-layout mb-8 flex w-full shrink-0 items-end justify-between gap-4 border-b-2 border-slate-100 pb-6">
           {showMasterSection ? (
             <div
               onClick={() => toggleHeader("showMaster")}
-              className={`print-logo-box print-logo-left flex flex-col items-start w-1/3 ${
+              className={`print-logo-box print-logo-left flex w-1/3 flex-col items-start ${
                 isTemplateEditor
-                  ? "cursor-pointer hover:bg-slate-50 border border-dashed rounded-lg p-2"
+                  ? "cursor-pointer rounded-lg border border-dashed p-2 hover:bg-slate-50"
                   : ""
               } ${
                 !headerData.showMaster && isTemplateEditor
@@ -851,29 +899,29 @@ export default function AgreementsPage() {
                 <>
                   <img
                     src="/logo.png"
-                    className="print-img h-10 sm:h-12 w-auto max-w-[140px] object-contain object-left mb-2"
+                    className="print-img mb-2 h-10 w-auto max-w-[140px] object-contain object-left sm:h-12"
                     alt="Master"
                   />
-                  <span className="print-brand-name text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-widest">
+                  <span className="print-brand-name text-[10px] font-bold uppercase tracking-widest text-slate-700 sm:text-[11px]">
                     Zac Holdings
                   </span>
                 </>
               ) : isTemplateEditor ? (
-                <span className="text-[10px] text-slate-400 font-bold uppercase text-center w-full">
+                <span className="w-full text-center text-[10px] font-bold uppercase text-slate-400">
                   Master Logo
                 </span>
               ) : null}
             </div>
           ) : (
-            <div className="print-logo-box w-1/3"></div>
+            <div className="print-logo-box w-1/3" />
           )}
 
           {showClientSection ? (
             <div
               onClick={() => toggleHeader("showClient")}
-              className={`print-logo-box print-logo-center flex flex-col items-center justify-center w-1/3 text-center ${
+              className={`print-logo-box print-logo-center flex w-1/3 flex-col items-center justify-center text-center ${
                 isTemplateEditor
-                  ? "cursor-pointer hover:bg-slate-50 border border-dashed rounded-lg p-2"
+                  ? "cursor-pointer rounded-lg border border-dashed p-2 hover:bg-slate-50"
                   : ""
               } ${
                 !headerData.showClient && isTemplateEditor
@@ -883,37 +931,37 @@ export default function AgreementsPage() {
             >
               {headerData.showClient ? (
                 isTemplateEditor ? (
-                  <span className="text-[10px] text-slate-400 font-bold uppercase text-center w-full">
+                  <span className="w-full text-center text-[10px] font-bold uppercase text-slate-400">
                     Client Logo & Name
                   </span>
                 ) : hasClientLogo ? (
                   <>
                     <img
                       src={clientLogoPreview || cust?.profile_image_url}
-                      className="print-img h-10 sm:h-12 w-auto max-w-[140px] object-contain object-center mb-2"
+                      className="print-img mb-2 h-10 w-auto max-w-[140px] object-contain object-center sm:h-12"
                       alt="Client"
                     />
-                    <span className="print-brand-name text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-widest">
+                    <span className="print-brand-name text-[10px] font-bold uppercase tracking-widest text-slate-700 sm:text-[11px]">
                       {cust?.name}
                     </span>
                   </>
                 ) : null
               ) : isTemplateEditor ? (
-                <span className="text-[10px] text-slate-400 font-bold uppercase text-center w-full">
+                <span className="w-full text-center text-[10px] font-bold uppercase text-slate-400">
                   Client Logo
                 </span>
               ) : null}
             </div>
           ) : (
-            <div className="print-logo-box w-1/3"></div>
+            <div className="print-logo-box w-1/3" />
           )}
 
           {showSubSection ? (
             <div
               onClick={() => toggleHeader("showCompany")}
-              className={`print-logo-box print-logo-right flex flex-col items-end w-1/3 text-right ${
+              className={`print-logo-box print-logo-right flex w-1/3 flex-col items-end text-right ${
                 isTemplateEditor
-                  ? "cursor-pointer hover:bg-slate-50 border border-dashed rounded-lg p-2"
+                  ? "cursor-pointer rounded-lg border border-dashed p-2 hover:bg-slate-50"
                   : ""
               } ${
                 !headerData.showCompany && isTemplateEditor
@@ -926,35 +974,34 @@ export default function AgreementsPage() {
                   <>
                     <img
                       src={currentCompany.logo_url}
-                      className="print-img h-10 sm:h-12 w-auto max-w-[140px] object-contain object-right mb-2"
+                      className="print-img mb-2 h-10 w-auto max-w-[140px] object-contain object-right sm:h-12"
                       alt="Company"
                     />
-                    <span className="print-brand-name text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-widest">
+                    <span className="print-brand-name text-[10px] font-bold uppercase tracking-widest text-slate-700 sm:text-[11px]">
                       {currentCompany.name}
                     </span>
                   </>
                 ) : isTemplateEditor ? (
                   <>
-                    <Building2 className="h-8 w-8 text-slate-300 mb-2" />
-                    <span className="print-brand-name text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-widest">
+                    <Building2 className="mb-2 h-8 w-8 text-slate-300" />
+                    <span className="print-brand-name text-[10px] font-bold uppercase tracking-widest text-slate-700 sm:text-[11px]">
                       {currentCompany?.name || "Subsidiary"}
                     </span>
                   </>
                 ) : null
               ) : isTemplateEditor ? (
-                <span className="text-[10px] text-slate-400 font-bold uppercase text-center w-full">
+                <span className="w-full text-center text-[10px] font-bold uppercase text-slate-400">
                   Sub Logo
                 </span>
               ) : null}
             </div>
           ) : (
-            <div className="print-logo-box w-1/3"></div>
+            <div className="print-logo-box w-1/3" />
           )}
         </div>
 
-        {/* TITLE */}
         {isTemplateEditor ? (
-          <h1 className="text-xl sm:text-2xl font-bold text-center text-slate-900 mb-6 uppercase tracking-wide shrink-0">
+          <h1 className="mb-6 shrink-0 text-center text-xl font-bold uppercase tracking-wide text-slate-900 sm:text-2xl">
             {activeTitle || "AGREEMENT TITLE"}
           </h1>
         ) : isAgreementEditor ? (
@@ -962,37 +1009,35 @@ export default function AgreementsPage() {
             type="text"
             value={activeTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
-            className="w-full text-xl sm:text-2xl font-bold text-center text-slate-900 mb-6 uppercase tracking-wide bg-transparent outline-none border-b border-transparent hover:border-slate-300 focus:border-blue-500 transition-colors"
+            className="mb-6 w-full border-b border-transparent bg-transparent text-center text-xl font-bold uppercase tracking-wide text-slate-900 outline-none transition-colors hover:border-slate-300 focus:border-[#1f2f7a] sm:text-2xl"
             placeholder="Agreement Title"
           />
         ) : (
-          <h1 className="text-xl sm:text-2xl font-bold text-center text-slate-900 mb-6 uppercase tracking-wide shrink-0">
+          <h1 className="mb-6 shrink-0 text-center text-xl font-bold uppercase tracking-wide text-slate-900 sm:text-2xl">
             {activeTitle}
           </h1>
         )}
 
-        {/* PREAMBLE */}
         {isAgreementEditor ? (
           <textarea
             value={activePreamble}
             onChange={(e) => setDraftPreamble(e.target.value)}
-            className="w-full text-[13px] sm:text-[14px] text-slate-700 leading-relaxed mb-8 text-justify bg-transparent outline-none border border-transparent hover:border-slate-300 focus:border-blue-500 rounded-lg p-2 transition-colors resize-y overflow-hidden"
+            className="mb-8 w-full resize-y overflow-hidden rounded-lg border border-transparent bg-transparent p-2 text-justify text-[13px] leading-relaxed text-slate-700 outline-none transition-colors hover:border-slate-300 focus:border-[#1f2f7a] sm:text-[14px]"
             rows={4}
           />
         ) : activePreamble ? (
-          <div className="text-[13px] sm:text-[14px] text-slate-700 leading-relaxed mb-8 text-justify shrink-0 px-2">
+          <div className="mb-8 shrink-0 px-2 text-justify text-[13px] leading-relaxed text-slate-700 sm:text-[14px]">
             {activePreamble}
           </div>
         ) : null}
 
-        {/* CLAUSES */}
-        <div className="space-y-6 flex-1 px-2">
+        <div className="flex-1 space-y-6 px-2">
           {activeClauses.map((clause: ClauseItem, index: number) => (
-            <div key={clause.id || index} className="relative group clause">
+            <div key={clause.id || index} className="clause group relative">
               {(isTemplateEditor || isAgreementEditor) && (
                 <button
                   onClick={() => onRemoveClause(clause.id)}
-                  className="absolute -right-8 top-1 opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-600 transition-all"
+                  className="absolute -right-8 top-1 text-rose-400 opacity-0 transition-all hover:text-rose-600 group-hover:opacity-100"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -1005,7 +1050,7 @@ export default function AgreementsPage() {
                     onChange={(e) =>
                       onUpdateClause(clause.id, "title", e.target.value)
                     }
-                    className="w-full text-[14px] sm:text-[15px] font-bold text-slate-900 outline-none placeholder:text-slate-300 mb-1 bg-transparent hover:bg-slate-50 px-2 rounded transition-colors"
+                    className="mb-1 w-full rounded bg-transparent px-2 text-[14px] font-bold text-slate-900 outline-none transition-colors placeholder:text-slate-300 hover:bg-slate-50 sm:text-[15px]"
                     placeholder="Clause Title..."
                   />
                   <textarea
@@ -1013,17 +1058,17 @@ export default function AgreementsPage() {
                     onChange={(e) =>
                       onUpdateClause(clause.id, "text", e.target.value)
                     }
-                    className="w-full text-[13px] sm:text-[14px] text-slate-700 outline-none placeholder:text-slate-300 resize-y overflow-hidden leading-relaxed text-justify bg-transparent hover:bg-slate-50 px-2 rounded transition-colors"
+                    className="w-full resize-y overflow-hidden rounded bg-transparent px-2 text-justify text-[13px] leading-relaxed text-slate-700 outline-none transition-colors placeholder:text-slate-300 hover:bg-slate-50 sm:text-[14px]"
                     placeholder="Clause terms..."
                     rows={3}
                   />
                 </>
               ) : (
                 <>
-                  <h3 className="text-[14px] sm:text-[15px] font-bold text-slate-900 mb-1">
+                  <h3 className="mb-1 text-[14px] font-bold text-slate-900 sm:text-[15px]">
                     {clause.title}
                   </h3>
-                  <p className="text-[13px] sm:text-[14px] text-slate-700 leading-relaxed text-justify whitespace-pre-wrap">
+                  <p className="whitespace-pre-wrap text-justify text-[13px] leading-relaxed text-slate-700 sm:text-[14px]">
                     {clause.text}
                   </p>
                 </>
@@ -1033,30 +1078,29 @@ export default function AgreementsPage() {
           {(isTemplateEditor || isAgreementEditor) && (
             <button
               onClick={onAddClause}
-              className="w-full py-4 border-2 border-dashed border-slate-200 rounded-xl text-[13px] font-bold text-slate-400 hover:bg-slate-50 hover:text-slate-600 transition-all mt-8"
+              className="mt-8 w-full rounded-xl border-2 border-dashed border-slate-200 py-4 text-[13px] font-bold text-slate-400 transition-all hover:bg-slate-50 hover:text-slate-600"
             >
               + Add Clause Section
             </button>
           )}
         </div>
 
-        {/* SIGNATURE BLOCKS */}
-        <div className="print-sig-block mt-20 flex justify-between items-end pb-4 shrink-0 px-2">
+        <div className="print-sig-block mt-20 flex shrink-0 items-end justify-between px-2 pb-4">
           <div className="print-sig-col flex flex-col items-center">
             {!isTemplateEditor && docCompanySig ? (
               <img
                 src={docCompanySig}
-                className="print-sig-img h-16 w-32 object-contain mb-2"
+                className="print-sig-img mb-2 h-16 w-32 object-contain"
                 alt="Company Sig"
               />
             ) : isTemplateEditor ? (
-              <div className="print-sig-space h-16 w-32 mb-2 bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-[10px] text-slate-400 rounded-lg">
+              <div className="print-sig-space mb-2 flex h-16 w-32 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-[10px] text-slate-400">
                 Company Sig
               </div>
             ) : (
-              <div className="print-sig-space h-16 mb-2"></div>
+              <div className="print-sig-space mb-2 h-16" />
             )}
-            <div className="print-sig-line border-t border-slate-400 w-40 sm:w-56 pt-2 text-[12px] text-slate-500 font-medium text-center whitespace-nowrap">
+            <div className="print-sig-line w-40 whitespace-nowrap border-t border-slate-400 pt-2 text-center text-[12px] font-medium text-slate-500 sm:w-56">
               Company Representative
             </div>
           </div>
@@ -1065,38 +1109,63 @@ export default function AgreementsPage() {
             {!isTemplateEditor && docClientSig ? (
               <img
                 src={docClientSig}
-                className="print-sig-img h-16 w-32 object-contain mb-2"
+                className="print-sig-img mb-2 h-16 w-32 object-contain"
                 alt="Client Sig"
               />
             ) : isTemplateEditor ? (
-              <div className="print-sig-space h-16 w-32 mb-2 bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-[10px] text-slate-400 rounded-lg">
+              <div className="print-sig-space mb-2 flex h-16 w-32 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-[10px] text-slate-400">
                 Client Sig
               </div>
             ) : (
-              <div className="print-sig-space h-16 mb-2"></div>
+              <div className="print-sig-space mb-2 h-16" />
             )}
-            <div className="print-sig-line border-t border-slate-400 w-40 sm:w-56 pt-2 text-[12px] text-slate-500 font-medium text-center whitespace-nowrap">
+            <div className="print-sig-line w-40 whitespace-nowrap border-t border-slate-400 pt-2 text-center text-[12px] font-medium text-slate-500 sm:w-56">
               Client Signature
             </div>
           </div>
         </div>
+
+        {isViewer && agreementItem?.accepted_at && (
+          <div className="mt-8 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#0f172a]">
+                <ShieldCheck size={14} className="text-emerald-600" />
+                Audit Trail Verified (v{agreementItem.template_version || 1})
+              </span>
+              <span className="font-mono text-[11px] text-slate-500">
+                UUID: {agreementItem.accepted_uuid || "—"}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Accepted: {new Date(agreementItem.accepted_at).toLocaleString()}
+              {agreementItem.otp_verified_at
+                ? ` · OTP verified: ${new Date(
+                    agreementItem.otp_verified_at
+                  ).toLocaleString()}`
+                : ""}
+            </p>
+          </div>
+        )}
       </div>
     );
   };
 
   if (isAdmin && !effectiveCompanyId) {
     return (
-      <div className="max-w-[1200px] mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-500">
+      <div className="mx-auto max-w-[1200px] space-y-6 animate-in fade-in duration-500">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Legal Agreements Overview
+          <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
+            LEGAL & COMPLIANCE
+          </span>
+          <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-[#0f172a]">
+            Agreements.
           </h1>
-          <p className="text-sm font-medium text-slate-500 mt-1">
+          <p className="mt-1.5 text-sm font-medium text-slate-500">
             Select a subsidiary below to manage its templates and client
             agreements.
           </p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {companies.map((c: any, i: number) => (
             <motion.button
               initial={{ opacity: 0, y: 15 }}
@@ -1104,22 +1173,23 @@ export default function AgreementsPage() {
               transition={{ delay: i * 0.05 }}
               key={c.id}
               onClick={() => setLocalCompanyId(c.id.toString())}
-              className="bg-white border border-slate-100 p-6 rounded-3xl shadow-sm hover:shadow-md hover:border-blue-200 transition-all text-left group flex flex-col gap-5 h-full"
+              className="group flex h-full flex-col gap-5 rounded-3xl border border-slate-200/90 bg-white p-6 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-slate-300"
             >
               <div className="flex items-center gap-4">
-                <div className="h-14 w-14 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0 group-hover:scale-105 transition-transform">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-[#f8fafc]">
                   {c.logo_url ? (
                     <img
                       src={c.logo_url}
                       className="h-full w-full object-contain p-2"
+                      alt=""
                     />
                   ) : (
-                    <Building2 className="h-6 w-6 text-slate-300" />
+                    <Building2 className="h-6 w-6 text-slate-400" />
                   )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-bold text-[16px] text-slate-900 group-hover:text-blue-900 transition-colors leading-tight truncate">
+                    <h3 className="truncate text-[16px] font-bold leading-tight text-[#0f172a]">
                       {c.name}
                     </h3>
                     {c.status === "on_hold" && (
@@ -1128,17 +1198,17 @@ export default function AgreementsPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-[12px] font-medium text-slate-500 mt-1">
+                  <p className="mt-1 text-[12px] font-medium text-slate-500">
                     {c.area || "Subsidiary"}
                   </p>
                 </div>
               </div>
-              <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-50 w-full">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">
+              <div className="mt-auto flex w-full items-center justify-between border-t border-slate-100 pt-4">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
                   Manage Documents
                 </span>
-                <div className="h-8 w-8 rounded-full bg-slate-50 flex items-center justify-center group-hover:bg-blue-50 transition-colors">
-                  <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eff5ff] text-[#1f2f7a]">
+                  <ArrowRight className="h-4 w-4" />
                 </div>
               </div>
             </motion.button>
@@ -1149,24 +1219,27 @@ export default function AgreementsPage() {
   }
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="mx-auto max-w-[1200px] space-y-6 animate-in fade-in duration-500">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="flex items-start gap-3">
           {isAdmin && (
             <button
               onClick={() => setLocalCompanyId(null)}
-              className="h-8 w-8 sm:h-10 sm:w-10 bg-white border border-slate-200 rounded-full flex items-center justify-center text-slate-500 hover:text-blue-900 hover:border-blue-200 shadow-sm transition-all shrink-0 mt-0.5"
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-all hover:text-[#142352] sm:h-10 sm:w-10"
               title="Back to Companies"
             >
               <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
           )}
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight leading-none">
-              Legal Agreements
+            <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
+              {currentCompany?.name || "AGREEMENTS"}
+            </span>
+            <h1 className="mt-2 text-2xl font-bold leading-none tracking-tight text-[#0f172a] sm:text-3xl">
+              Agreements.
             </h1>
-            <p className="text-sm font-medium text-slate-500 mt-2 sm:mt-1.5">
-              Manage contracts and digital signatures for {currentCompany?.name}.
+            <p className="mt-1.5 text-sm font-medium text-slate-500">
+              Manage contracts, login gates, and audit trails.
               {currentCompany?.status === "on_hold" && (
                 <span className="ml-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
                   On Hold
@@ -1176,13 +1249,13 @@ export default function AgreementsPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           {isHead && headSelectableCompanies.length > 1 && (
             <select
               aria-label="Select division"
               value={effectiveCompanyId || ""}
               onChange={(e) => setHeadCompanyId(e.target.value)}
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 outline-none focus:border-blue-500 shadow-sm cursor-pointer"
+              className="h-10 cursor-pointer rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 shadow-sm outline-none focus:border-[#1f2f7a]"
             >
               {headSelectableCompanies.map((c: any) => (
                 <option key={c.id} value={c.id.toString()}>
@@ -1192,23 +1265,23 @@ export default function AgreementsPage() {
             </select>
           )}
 
-          <div className="flex bg-slate-100/80 p-1 rounded-xl shrink-0">
+          <div className="flex shrink-0 rounded-full border border-slate-200 bg-white p-1">
             <button
               onClick={() => setActiveTab("agreements")}
-              className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
                 activeTab === "agreements"
-                  ? "bg-white text-blue-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
+                  ? "bg-[#142352] text-white shadow-sm"
+                  : "text-slate-600 hover:text-[#0f172a]"
               }`}
             >
               Client Agreements
             </button>
             <button
               onClick={() => setActiveTab("templates")}
-              className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
                 activeTab === "templates"
-                  ? "bg-white text-blue-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
+                  ? "bg-[#142352] text-white shadow-sm"
+                  : "text-slate-600 hover:text-[#0f172a]"
               }`}
             >
               Templates
@@ -1218,7 +1291,6 @@ export default function AgreementsPage() {
       </div>
 
       <AnimatePresence mode="wait">
-        {/* --- CLIENT AGREEMENTS TAB --- */}
         {activeTab === "agreements" && (
           <motion.div
             key="agreements"
@@ -1227,11 +1299,11 @@ export default function AgreementsPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-5"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex gap-2 bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm overflow-x-auto custom-scrollbar">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <button
                   onClick={() => setAgreementSubTab("pending")}
-                  className={`px-4 py-1.5 text-[13px] font-bold rounded-lg transition-all flex items-center gap-2 whitespace-nowrap ${
+                  className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-[13px] font-bold transition-all ${
                     agreementSubTab === "pending"
                       ? "bg-amber-50 text-amber-700"
                       : "text-slate-500 hover:bg-slate-50"
@@ -1241,7 +1313,7 @@ export default function AgreementsPage() {
                 </button>
                 <button
                   onClick={() => setAgreementSubTab("signed")}
-                  className={`px-4 py-1.5 text-[13px] font-bold rounded-lg transition-all flex items-center gap-2 whitespace-nowrap ${
+                  className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-[13px] font-bold transition-all ${
                     agreementSubTab === "signed"
                       ? "bg-emerald-50 text-emerald-700"
                       : "text-slate-500 hover:bg-slate-50"
@@ -1251,7 +1323,7 @@ export default function AgreementsPage() {
                 </button>
                 <button
                   onClick={() => setAgreementSubTab("rejected")}
-                  className={`px-4 py-1.5 text-[13px] font-bold rounded-lg transition-all flex items-center gap-2 whitespace-nowrap ${
+                  className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-[13px] font-bold transition-all ${
                     agreementSubTab === "rejected"
                       ? "bg-rose-50 text-rose-700"
                       : "text-slate-500 hover:bg-slate-50"
@@ -1273,26 +1345,26 @@ export default function AgreementsPage() {
                   setGenerateStep(1);
                   setIsGenerateModalOpen(true);
                 }}
-                className="bg-gradient-to-r from-blue-900 to-indigo-800 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-md shadow-blue-900/20 hover:-translate-y-0.5 transition-all flex items-center justify-center shrink-0"
+                className="flex shrink-0 items-center justify-center rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-950/20 transition-all hover:bg-[#17245e]"
               >
-                <Plus className="h-4 w-4 mr-2" /> Send New Agreement
+                <Plus className="mr-2 h-4 w-4" /> Send New Agreement
               </button>
             </div>
 
             {filteredAgreements.length === 0 ? (
-              <div className="bg-white border border-slate-100 rounded-3xl p-12 text-center shadow-sm">
-                <FileText className="h-12 w-12 text-slate-300 mx-auto mb-4" />
+              <div className="rounded-3xl border border-slate-200/90 bg-white p-12 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <FileText className="mx-auto mb-4 h-12 w-12 text-slate-300" />
                 <h3 className="text-lg font-bold text-slate-800">
                   No {agreementSubTab} Agreements
                 </h3>
-                <p className="text-sm text-slate-500 mt-1">
+                <p className="mt-1 text-sm text-slate-500">
                   {agreementSubTab === "pending"
                     ? "Generate a new agreement to send to a client."
                     : `No agreements have been ${agreementSubTab} yet.`}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {filteredAgreements.map((agreement: any) => {
                   const client = customers.find(
                     (c: any) => c.id === agreement.customer_id
@@ -1304,19 +1376,19 @@ export default function AgreementsPage() {
                   return (
                     <div
                       key={agreement.id}
-                      className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm hover:shadow-md transition-shadow group flex flex-col h-full"
+                      className="group flex h-full flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-shadow hover:shadow-md"
                     >
-                      <div className="flex justify-between items-start mb-3">
-                        <div className="h-10 w-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                      <div className="mb-3 flex items-start justify-between">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
                           <FileSignature className="h-5 w-5" />
                         </div>
                         <span
-                          className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest rounded-lg border flex items-center gap-1 ${
+                          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest ${
                             isSigned
-                              ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                               : isRejected
-                              ? "bg-rose-50 text-rose-600 border-rose-100"
-                              : "bg-amber-50 text-amber-600 border-amber-100"
+                              ? "border-rose-200 bg-rose-50 text-rose-700"
+                              : "border-amber-200 bg-amber-50 text-amber-700"
                           }`}
                         >
                           {isSigned ? (
@@ -1329,16 +1401,17 @@ export default function AgreementsPage() {
                           {agreement.status}
                         </span>
                       </div>
-                      <h3 className="font-bold text-[15px] text-slate-900 leading-tight mb-1">
+                      <h3 className="mb-1 text-[15px] font-bold leading-tight text-[#0f172a]">
                         {agreement.title}
                       </h3>
-                      <p className="text-[13px] text-slate-500 mb-4 flex items-center gap-1.5">
+                      <p className="mb-4 flex items-center gap-1.5 text-[13px] text-slate-500">
                         <UserCircle className="h-3.5 w-3.5" />{" "}
                         {client?.name || "Unknown Client"}
                       </p>
 
-                      <div className="mt-auto pt-4 border-t border-slate-50 flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                      <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          v{agreement.template_version || 1} ·{" "}
                           {new Date(agreement.created_at).toLocaleDateString()}
                         </span>
 
@@ -1348,7 +1421,7 @@ export default function AgreementsPage() {
                               setViewingAgreement(agreement);
                               setIsViewModalOpen(true);
                             }}
-                            className="text-slate-500 hover:bg-slate-50 p-2 rounded-lg transition-colors"
+                            className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-50"
                             title="View Document"
                           >
                             <Eye className="h-4 w-4" />
@@ -1357,7 +1430,7 @@ export default function AgreementsPage() {
                           {isPending && (
                             <button
                               onClick={() => copyToClipboard(agreement.id)}
-                              className="text-[12px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
+                              className="flex items-center gap-1 rounded-lg bg-[#eff5ff] px-3 py-1.5 text-[12px] font-bold text-[#1f2f7a] transition-colors hover:bg-blue-100"
                             >
                               {copiedId === agreement.id ? (
                                 "Copied"
@@ -1372,7 +1445,7 @@ export default function AgreementsPage() {
                           {(isPending || isRejected) && (
                             <button
                               onClick={() => handleEditAgreement(agreement)}
-                              className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
+                              className="rounded-lg p-2 text-blue-600 transition-colors hover:bg-blue-50"
                               title="Edit Agreement"
                             >
                               <Edit2 className="h-4 w-4" />
@@ -1384,7 +1457,7 @@ export default function AgreementsPage() {
                               onClick={() =>
                                 handleDeleteAgreement(agreement.id)
                               }
-                              className="text-rose-500 hover:bg-rose-50 p-2 rounded-lg transition-colors"
+                              className="rounded-lg p-2 text-rose-500 transition-colors hover:bg-rose-50"
                               title="Delete Agreement"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1400,7 +1473,6 @@ export default function AgreementsPage() {
           </motion.div>
         )}
 
-        {/* --- TEMPLATES TAB (ADMIN WRITES; HEAD & OPS READ-ONLY) --- */}
         {activeTab === "templates" && (
           <motion.div
             key="templates"
@@ -1409,7 +1481,7 @@ export default function AgreementsPage() {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               {!canManageTemplates ? (
                 <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
                   <Lock className="h-3.5 w-3.5 text-slate-500" />
@@ -1422,68 +1494,74 @@ export default function AgreementsPage() {
 
               {canManageTemplates && (
                 <button
-                  onClick={() => {
-                    setEditingTemplateId(null);
-                    setTemplateTitle("");
-                    setTemplateClauses([]);
-                    setTemplateHeader({
-                      showMaster: true,
-                      showCompany: true,
-                      showClient: true,
-                    });
-                    setIsTemplateModalOpen(true);
-                  }}
-                  className="bg-slate-900 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-md hover:-translate-y-0.5 transition-all flex items-center"
+                  onClick={openNewTemplate}
+                  className="flex items-center rounded-full bg-[#142352] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#0f172a]"
                 >
-                  <PenTool className="h-4 w-4 mr-2" /> Create Template
+                  <PenTool className="mr-2 h-4 w-4" /> Create Template
                 </button>
               )}
             </div>
 
             {companyTemplates.length === 0 ? (
-              <div className="bg-white border border-slate-100 rounded-3xl p-12 text-center shadow-sm">
-                <PenTool className="h-12 w-12 text-slate-300 mx-auto mb-4" />
+              <div className="rounded-3xl border border-slate-200/90 bg-white p-12 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <PenTool className="mx-auto mb-4 h-12 w-12 text-slate-300" />
                 <h3 className="text-lg font-bold text-slate-800">
                   No Templates Found
                 </h3>
-                <p className="text-sm text-slate-500 mt-1">
+                <p className="mt-1 text-sm text-slate-500">
                   {canManageTemplates
                     ? "Create standard agreement structures for this company."
                     : "Ask a Global Admin to publish pre-approved templates for this company."}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {companyTemplates.map((template: any) => {
                   const payload = safeParseAgreementContent(template.content);
                   const clauses = payload.clauses;
+                  const agType = (template.agreement_type ||
+                    "client_service") as AgreementType;
                   return (
                     <div
                       key={template.id}
-                      className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm hover:border-slate-300 transition-colors flex flex-col"
+                      className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:border-slate-300"
                     >
-                      <h3 className="font-bold text-[15px] text-slate-900 mb-2">
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-[#eff5ff] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#2563eb]">
+                          {AGREEMENT_TYPE_LABELS[agType] || agType}
+                        </span>
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                          v{template.version || 1}
+                        </span>
+                        {template.require_reacceptance && (
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            Re-Accept Required
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mb-2 text-[15px] font-bold text-[#0f172a]">
                         {template.title}
                       </h3>
-                      <p className="text-[12px] font-bold text-slate-500 bg-slate-50 border border-slate-100 inline-block px-2 py-1 rounded-md mb-4 self-start">
+                      <p className="mb-4 inline-block self-start rounded-md border border-slate-100 bg-slate-50 px-2 py-1 text-[12px] font-bold text-slate-500">
                         {clauses.length} Clauses Structured
                       </p>
-                      <div className="mt-auto pt-4 border-t border-slate-50 flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                      <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          {template.is_active === false ? "Inactive · " : ""}
                           {new Date(template.created_at).toLocaleDateString()}
                         </span>
                         {canManageTemplates ? (
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => handleEditTemplate(template)}
-                              className="text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors"
+                              className="rounded-lg p-2 text-blue-600 transition-colors hover:bg-blue-50"
                               title="Edit Template"
                             >
                               <Edit2 className="h-4 w-4" />
                             </button>
                             <button
                               onClick={() => handleDeleteTemplate(template.id)}
-                              className="text-rose-500 hover:bg-rose-50 p-2 rounded-lg transition-colors"
+                              className="rounded-lg p-2 text-rose-500 transition-colors hover:bg-rose-50"
                               title="Delete Template"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1504,7 +1582,7 @@ export default function AgreementsPage() {
         )}
       </AnimatePresence>
 
-      {/* --- VIEW AGREEMENT MODAL --- */}
+      {/* VIEW AGREEMENT MODAL */}
       {typeof document !== "undefined" &&
         createPortal(
           <AnimatePresence>
@@ -1513,25 +1591,26 @@ export default function AgreementsPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm"
+                className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm sm:p-6"
               >
                 <motion.div
                   initial={{ scale: 0.95, y: 20 }}
                   animate={{ scale: 1, y: 0 }}
                   exit={{ scale: 0.95, y: 20 }}
-                  className="bg-[#F8F9FC] rounded-[2rem] shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]"
+                  className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-[2rem] bg-[#F8F9FC] shadow-2xl"
                 >
-                  <div className="p-5 sm:p-6 border-b border-slate-200 bg-white flex justify-between items-center gap-4 shrink-0">
+                  <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                         <FileText className="h-5 w-5" />
                       </div>
                       <div>
                         <h2 className="text-[16px] font-bold text-slate-800">
                           {viewingAgreement.title}
                         </h2>
-                        <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-                          Status: {viewingAgreement.status}
+                        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                          Status: {viewingAgreement.status} · v
+                          {viewingAgreement.template_version || 1}
                         </p>
                       </div>
                     </div>
@@ -1540,7 +1619,7 @@ export default function AgreementsPage() {
                         onClick={() =>
                           downloadPDFFromRef(viewerRef, viewingAgreement.title)
                         }
-                        className="px-4 py-2 bg-slate-900 text-white rounded-xl text-[13px] font-bold flex items-center gap-2 hover:bg-slate-800 transition-colors shadow-sm"
+                        className="flex items-center gap-2 rounded-full bg-[#142352] px-4 py-2 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-[#0f172a]"
                       >
                         <Download className="h-4 w-4" /> Download PDF
                       </button>
@@ -1549,14 +1628,14 @@ export default function AgreementsPage() {
                           setIsViewModalOpen(false);
                           setViewingAgreement(null);
                         }}
-                        className="h-10 w-10 bg-slate-50 border border-slate-200 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 transition-colors"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500 transition-colors hover:text-slate-900"
                       >
                         <X className="h-5 w-5" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex-1 w-full overflow-y-auto p-4 sm:p-8 custom-scrollbar">
+                  <div className="w-full flex-1 overflow-y-auto p-4 sm:p-8">
                     {renderDocumentPreview("viewer", viewingAgreement)}
                   </div>
                 </motion.div>
@@ -1566,7 +1645,7 @@ export default function AgreementsPage() {
           document.body
         )}
 
-      {/* --- TEMPLATE EDITOR MODAL (GLOBAL ADMIN ONLY) --- */}
+      {/* TEMPLATE EDITOR MODAL */}
       {canManageTemplates &&
         typeof document !== "undefined" &&
         createPortal(
@@ -1576,52 +1655,58 @@ export default function AgreementsPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm"
+                className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm sm:p-6"
               >
                 <motion.div
                   initial={{ scale: 0.95, y: 20 }}
                   animate={{ scale: 1, y: 0 }}
                   exit={{ scale: 0.95, y: 20 }}
-                  className="bg-[#F8F9FC] rounded-[2rem] shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]"
+                  className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-[2rem] bg-[#F8F9FC] shadow-2xl"
                 >
-                  <div className="p-5 sm:p-6 border-b border-slate-200 bg-white flex flex-col sm:flex-row justify-between items-center gap-4 shrink-0">
+                  <div className="flex shrink-0 flex-col items-center justify-between gap-4 border-b border-slate-200 bg-white p-5 sm:flex-row sm:p-6">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
                         <PenTool className="h-5 w-5" />
                       </div>
-                      <h2 className="text-[16px] font-bold text-slate-800">
-                        {editingTemplateId ? "Edit Template" : "Template Editor"}
-                      </h2>
+                      <div>
+                        <h2 className="text-[16px] font-bold text-slate-800">
+                          {editingTemplateId
+                            ? `Edit Template (v${templateVersion})`
+                            : "Template Editor"}
+                        </h2>
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
                         onClick={() => applySkeleton("nda")}
-                        className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-bold text-slate-600 hover:bg-slate-100"
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-slate-100"
                       >
                         Standard NDA
                       </button>
                       <button
                         onClick={() => applySkeleton("service")}
-                        className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-bold text-slate-600 hover:bg-slate-100"
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-slate-100"
                       >
                         Service Contract
                       </button>
-                      <div className="hidden sm:block w-px h-6 bg-slate-200 mx-1" />
+                      <div className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
                       <button
                         onClick={() => setIsTemplateModalOpen(false)}
-                        className="px-4 py-1.5 bg-white border border-slate-200 rounded-lg text-[13px] font-bold text-slate-600 hover:bg-slate-50"
+                        className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-[13px] font-bold text-slate-600 hover:bg-slate-50"
                       >
                         Cancel
                       </button>
                       <button
                         onClick={handleSaveTemplate}
                         disabled={isProcessing}
-                        className="px-6 py-1.5 bg-slate-900 text-white rounded-lg font-bold text-[13px] shadow-md flex items-center hover:bg-slate-800 transition-colors"
+                        className="flex items-center rounded-full bg-[#1f2f7a] px-6 py-1.5 text-[13px] font-bold text-white shadow-md transition-colors hover:bg-[#17245e]"
                       >
                         {isProcessing ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : editingTemplateId ? (
-                          "Update Template"
+                          requireReacceptance
+                            ? `Publish v${templateVersion + 1}`
+                            : "Update Template"
                         ) : (
                           "Save Template"
                         )}
@@ -1629,25 +1714,64 @@ export default function AgreementsPage() {
                     </div>
                   </div>
 
-                  <div className="flex-1 w-full overflow-y-auto p-4 sm:p-8 custom-scrollbar">
-                    <div className="max-w-[800px] mx-auto mb-4 text-center">
-                      <p className="text-[12px] font-bold text-slate-500 uppercase tracking-widest">
-                        Document Header Layout
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Click the logo placeholders below to toggle them on or
-                        off.
-                      </p>
-                    </div>
+                  <div className="w-full flex-1 overflow-y-auto p-4 sm:p-8">
+                    <div className="mx-auto mb-6 grid max-w-[800px] gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Document Title *
+                        </label>
+                        <input
+                          type="text"
+                          value={templateTitle}
+                          onChange={(e) => setTemplateTitle(e.target.value)}
+                          placeholder="e.g., Staff Confidentiality NDA"
+                          className="h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-bold text-[#0f172a] outline-none focus:border-[#1f2f7a]"
+                        />
+                      </div>
 
-                    <div className="mb-8">
-                      <input
-                        type="text"
-                        value={templateTitle}
-                        onChange={(e) => setTemplateTitle(e.target.value)}
-                        placeholder="Enter Document Title (e.g. Non-Disclosure Agreement)"
-                        className="w-full max-w-[800px] mx-auto block h-14 bg-white border border-blue-200 rounded-xl px-5 text-[15px] font-bold outline-none focus:ring-4 focus:ring-blue-500/10 shadow-sm text-center"
-                      />
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Agreement Level / Type
+                        </label>
+                        <select
+                          value={templateType}
+                          onChange={(e) =>
+                            setTemplateType(e.target.value as AgreementType)
+                          }
+                          className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 outline-none focus:border-[#1f2f7a]"
+                        >
+                          {Object.entries(AGREEMENT_TYPE_LABELS).map(
+                            ([val, label]) => (
+                              <option key={val} value={val}>
+                                {label}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="flex flex-col justify-center gap-2.5 pt-2">
+                        <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={requireReacceptance}
+                            onChange={(e) =>
+                              setRequireReacceptance(e.target.checked)
+                            }
+                            className="h-4 w-4 rounded border-slate-300 text-[#1f2f7a]"
+                          />
+                          Require re-acceptance on publish (bumps version)
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={templateActive}
+                            onChange={(e) => setTemplateActive(e.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-[#1f2f7a]"
+                          />
+                          Active template
+                        </label>
+                      </div>
                     </div>
 
                     {renderDocumentPreview("editor")}
@@ -1659,7 +1783,7 @@ export default function AgreementsPage() {
           document.body
         )}
 
-      {/* --- GENERATE/EDIT AGREEMENT MODAL --- */}
+      {/* GENERATE / EDIT AGREEMENT MODAL */}
       {typeof document !== "undefined" &&
         createPortal(
           <AnimatePresence>
@@ -1668,19 +1792,19 @@ export default function AgreementsPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm"
+                className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm sm:p-6"
               >
                 <motion.div
                   initial={{ scale: 0.95 }}
                   animate={{ scale: 1 }}
                   exit={{ scale: 0.95 }}
-                  className={`bg-[#F8F9FC] rounded-[2rem] shadow-2xl w-full ${
+                  className={`flex max-h-[90vh] w-full ${
                     generateStep === 1 ? "max-w-md" : "max-w-5xl"
-                  } overflow-hidden flex flex-col max-h-[90vh] transition-all duration-300`}
+                  } flex-col overflow-hidden rounded-[2rem] bg-[#F8F9FC] shadow-2xl transition-all duration-300`}
                 >
-                  <div className="p-5 sm:p-6 border-b border-slate-200 bg-white flex justify-between items-center shrink-0">
+                  <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
                         <FileSignature className="h-5 w-5" />
                       </div>
                       <h2 className="text-[16px] font-bold text-slate-800">
@@ -1689,31 +1813,29 @@ export default function AgreementsPage() {
                           : "Generate Agreement"}
                       </h2>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          setIsGenerateModalOpen(false);
-                          setGenerateStep(1);
-                          setIsConfirmed(false);
-                          setEditingAgreementId(null);
-                          setCompanySignatureData(null);
-                        }}
-                        className="h-8 w-8 bg-slate-50 border border-slate-200 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => {
+                        setIsGenerateModalOpen(false);
+                        setGenerateStep(1);
+                        setIsConfirmed(false);
+                        setEditingAgreementId(null);
+                        setCompanySignatureData(null);
+                      }}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:text-slate-900"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
 
-                  <div className="flex-1 w-full overflow-y-auto p-5 sm:p-8 custom-scrollbar">
+                  <div className="w-full flex-1 overflow-y-auto p-5 sm:p-8">
                     {generateStep === 1 ? (
                       <div className="space-y-5">
-                        <h3 className="text-lg font-bold text-slate-900 mb-4 border-b border-slate-100 pb-4">
+                        <h3 className="mb-4 border-b border-slate-100 pb-4 text-lg font-bold text-slate-900">
                           Step 1: Document Details
                         </h3>
                         <form onSubmit={handlePreviewNext} className="space-y-5">
                           <div>
-                            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                            <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-slate-500">
                               Select Template
                             </label>
                             <select
@@ -1725,23 +1847,25 @@ export default function AgreementsPage() {
                                   template_id: e.target.value,
                                 })
                               }
-                              className="w-full h-12 rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 outline-none focus:border-blue-500 shadow-sm cursor-pointer"
+                              className="h-12 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 shadow-sm outline-none focus:border-[#1f2f7a]"
                             >
                               <option value="">
                                 {editingAgreementId
                                   ? "Keep existing content..."
                                   : "Choose a template..."}
                               </option>
-                              {companyTemplates.map((t: any) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.title}
-                                </option>
-                              ))}
+                              {companyTemplates
+                                .filter((t: any) => t.is_active !== false)
+                                .map((t: any) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.title} (v{t.version || 1})
+                                  </option>
+                                ))}
                             </select>
                           </div>
 
                           <div>
-                            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                            <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-slate-500">
                               Select Client
                             </label>
                             <select
@@ -1756,7 +1880,7 @@ export default function AgreementsPage() {
                                 setClientLogoFile(null);
                                 setClientLogoPreview(null);
                               }}
-                              className="w-full h-12 rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 outline-none focus:border-blue-500 shadow-sm cursor-pointer"
+                              className="h-12 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 shadow-sm outline-none focus:border-[#1f2f7a]"
                             >
                               <option value="" disabled>
                                 Choose a client...
@@ -1771,8 +1895,8 @@ export default function AgreementsPage() {
 
                           {selectedCustomer && (
                             <>
-                              <div className="p-4 border border-slate-100 rounded-xl bg-white shadow-sm">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                                <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">
                                   Client Brand Logo
                                 </label>
                                 {selectedCustomer.profile_image_url ? (
@@ -1780,7 +1904,7 @@ export default function AgreementsPage() {
                                     <img
                                       src={selectedCustomer.profile_image_url}
                                       alt="Logo"
-                                      className="h-10 w-10 rounded-lg object-contain bg-slate-50 border border-slate-200 p-1 shadow-sm"
+                                      className="h-10 w-10 rounded-lg border border-slate-200 bg-slate-50 object-contain p-1 shadow-sm"
                                     />
                                     <span className="text-[11.5px] font-bold text-emerald-600">
                                       Saved to profile
@@ -1791,10 +1915,11 @@ export default function AgreementsPage() {
                                     {clientLogoPreview ? (
                                       <img
                                         src={clientLogoPreview}
-                                        className="h-10 w-10 rounded-lg object-contain bg-slate-50 border border-slate-200 p-1 shadow-sm"
+                                        className="h-10 w-10 rounded-lg border border-slate-200 bg-slate-50 object-contain p-1 shadow-sm"
+                                        alt=""
                                       />
                                     ) : (
-                                      <div className="h-10 w-10 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center">
+                                      <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
                                         <ImagePlus className="h-4 w-4 text-slate-300" />
                                       </div>
                                     )}
@@ -1808,7 +1933,7 @@ export default function AgreementsPage() {
                                       />
                                       <label
                                         htmlFor="logo-upload"
-                                        className="cursor-pointer text-[12px] font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition-colors"
+                                        className="cursor-pointer rounded-lg border border-[#dbeafe] bg-[#eff5ff] px-3 py-1.5 text-[12px] font-bold text-[#1f2f7a] transition-colors hover:bg-blue-100"
                                       >
                                         Upload Logo
                                       </label>
@@ -1817,8 +1942,8 @@ export default function AgreementsPage() {
                                 )}
                               </div>
 
-                              <div className="p-4 border border-slate-100 rounded-xl bg-white shadow-sm">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                                <label className="mb-2 block text-[10px] font-bold uppercase tracking-widest text-slate-500">
                                   Company Representative Signature
                                 </label>
                                 <SignaturePad
@@ -1830,7 +1955,7 @@ export default function AgreementsPage() {
                           )}
 
                           <div>
-                            <label className="text-[11px] font-bold text-slate-500 uppercase tracking-widest block mb-2">
+                            <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-slate-500">
                               Link Project (Optional)
                             </label>
                             <select
@@ -1842,7 +1967,7 @@ export default function AgreementsPage() {
                                   project_id: e.target.value,
                                 })
                               }
-                              className="w-full h-12 rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 outline-none focus:border-blue-500 disabled:bg-slate-50 shadow-sm cursor-pointer"
+                              className="h-12 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-4 text-[14px] font-bold text-slate-700 shadow-sm outline-none focus:border-[#1f2f7a] disabled:bg-slate-50"
                             >
                               <option value="">No specific project...</option>
                               {companyProjects.map((p: any) => (
@@ -1856,7 +1981,7 @@ export default function AgreementsPage() {
 
                           <button
                             type="submit"
-                            className="w-full h-12 bg-slate-900 text-white rounded-xl font-bold text-[14px] flex items-center justify-center gap-2 mt-4 shadow-md hover:shadow-lg hover:bg-slate-800 transition-all"
+                            className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#1f2f7a] text-[14px] font-bold text-white shadow-md transition-all hover:bg-[#17245e]"
                           >
                             Review Final Document{" "}
                             <ArrowRight className="h-4 w-4" />
@@ -1864,24 +1989,24 @@ export default function AgreementsPage() {
                         </form>
                       </div>
                     ) : (
-                      <div className="max-w-[800px] mx-auto">
-                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-8 flex flex-col sm:flex-row gap-4 items-start shadow-sm">
-                          <div className="bg-amber-100 text-amber-600 p-2 rounded-xl shrink-0 hidden sm:block">
+                      <div className="mx-auto max-w-[800px]">
+                        <div className="mb-8 flex flex-col items-start gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm sm:flex-row">
+                          <div className="hidden shrink-0 rounded-xl bg-amber-100 p-2 text-amber-600 sm:block">
                             <AlertTriangle className="h-5 w-5" />
                           </div>
                           <div className="w-full">
-                            <h3 className="font-bold text-amber-800 text-[15px] flex items-center gap-2 sm:block">
+                            <h3 className="flex items-center gap-2 text-[15px] font-bold text-amber-800 sm:block">
                               <AlertTriangle className="h-4 w-4 sm:hidden" />{" "}
                               Review Final Document
                             </h3>
-                            <p className="text-[13px] text-amber-700 mt-1 leading-relaxed">
+                            <p className="mt-1 text-[13px] leading-relaxed text-amber-700">
                               This is what the client will see. You can click
                               and edit the title, preamble, and clauses directly
                               below before generating the link.
                             </p>
 
-                            <div className="mt-4 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                              <label className="flex items-center gap-2 cursor-pointer">
+                            <div className="mt-4 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+                              <label className="flex cursor-pointer items-center gap-2">
                                 <input
                                   type="checkbox"
                                   checked={isConfirmed}
@@ -1890,17 +2015,17 @@ export default function AgreementsPage() {
                                   }
                                   className="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
                                 />
-                                <span className="text-[13px] font-bold text-amber-900 select-none">
+                                <span className="select-none text-[13px] font-bold text-amber-900">
                                   I confirm the preview is accurate.
                                 </span>
                               </label>
                             </div>
 
-                            <div className="mt-5 flex flex-col sm:flex-row gap-3 pt-4 border-t border-amber-200/50">
-                              <div className="flex gap-2 w-full sm:w-auto">
+                            <div className="mt-5 flex flex-col gap-3 border-t border-amber-200/50 pt-4 sm:flex-row">
+                              <div className="flex w-full gap-2 sm:w-auto">
                                 <button
                                   onClick={() => setGenerateStep(1)}
-                                  className="flex-1 sm:flex-none px-4 py-2 bg-white border border-amber-200 text-amber-700 rounded-lg text-[12px] font-bold hover:bg-amber-100 transition-colors"
+                                  className="flex-1 rounded-lg border border-amber-200 bg-white px-4 py-2 text-[12px] font-bold text-amber-700 transition-colors hover:bg-amber-100 sm:flex-none"
                                 >
                                   Back to Edit
                                 </button>
@@ -1908,7 +2033,7 @@ export default function AgreementsPage() {
                                   onClick={() =>
                                     downloadPDFFromRef(printRef, draftTitle)
                                   }
-                                  className="flex-1 sm:flex-none px-4 py-2 bg-white border border-amber-200 text-amber-700 rounded-lg text-[12px] font-bold flex items-center justify-center gap-2 hover:bg-amber-100 transition-colors"
+                                  className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-amber-200 bg-white px-4 py-2 text-[12px] font-bold text-amber-700 transition-colors hover:bg-amber-100 sm:flex-none"
                                 >
                                   <Download className="h-3.5 w-3.5" /> PDF
                                 </button>
@@ -1916,7 +2041,7 @@ export default function AgreementsPage() {
                               <button
                                 onClick={handleSaveOrGenerateAgreement}
                                 disabled={!isConfirmed || isProcessing}
-                                className="w-full sm:w-auto px-6 py-2 bg-amber-600 text-white rounded-lg text-[13px] font-bold shadow-md hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-all sm:ml-auto"
+                                className="flex w-full items-center justify-center rounded-lg bg-amber-600 px-6 py-2 text-[13px] font-bold text-white shadow-md transition-all hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto sm:w-auto"
                               >
                                 {isProcessing ? (
                                   <Loader2 className="h-4 w-4 animate-spin" />

@@ -34,6 +34,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import AccountabilityWidgets from "../../components/dashboard/AccountabilityWidgets";
 import {
   getRoleLabel,
   getSubtreeCompanyIds,
@@ -2232,6 +2233,9 @@ export default function DashboardPage() {
             </span>
           </div>
         )}
+
+        {/* ---------------- EXECUTIVE ACCOUNTABILITY CONTROL CENTER ---------------- */}
+        <AccountabilityWidgets />
 
         {/* Standalone cross-company Payment Verification Queue for finance-company ops_manager */}
         {showVerificationQueueOnly && renderPendingVerificationQueue(true)}

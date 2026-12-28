@@ -29,6 +29,8 @@ import {
   X,
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import AgreementLoginGate from "../components/layout/AgreementLoginGate";
+import PwaInstallPrompt from "../components/layout/PwaInstallPrompt";
 import { getRoleLabel, getSubtreeCompanyIds, useAuthStore } from "../store/authStore";
 import { useDataStore } from "../store/dataStore";
 import { supabase } from "../supabase";
@@ -534,6 +536,8 @@ export default function AppLayout() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <AgreementLoginGate />
+      <PwaInstallPrompt />
       <div className="flex h-dvh w-full overflow-hidden bg-[#f4f7fc] text-slate-800 sm:p-3 lg:p-5 print:block print:h-auto print:overflow-visible print:bg-white print:p-0">
         {sidebar && (
           <aside className="hidden w-60 shrink-0 flex-col overflow-hidden rounded-l-[1.65rem] border border-r-0 border-slate-200 bg-white sm:flex print:hidden">
