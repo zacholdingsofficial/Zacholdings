@@ -1,119 +1,287 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
-  ArrowRight,
+  AlertCircle,
+  ArrowRightLeft,
+  Building2,
   CalendarClock,
+  Check,
   ChevronRight,
+  FileSignature,
+  FolderPlus,
   LayoutGrid,
   List,
   Lock,
+  MapPin,
+  MessageCircle,
+  Phone,
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
 import { supabase } from "../../supabase";
 
-const STATUSES = ["New", "Contacted", "Qualified", "Proposal", "Won", "Lost"];
-const SOURCES = ["Manual", "Website", "Referral", "Phone", "Social media", "Event"];
+const ACTIVE_STAGES = [
+  "new_lead",
+  "contacted",
+  "proposal_sent",
+  "negotiation",
+  "on_hold",
+  "agreement_pending",
+] as const;
+
+const CLOSED_STAGES = ["converted", "lost"] as const;
+const ALL_STAGES = [...ACTIVE_STAGES, ...CLOSED_STAGES] as const;
+
+type LeadStage = (typeof ALL_STAGES)[number];
+type PipelineTab = "active" | "closed" | "all";
+
+const SOURCES = [
+  { value: "manual", label: "Manual Entry" },
+  { value: "radix_app", label: "RADIX App" },
+  { value: "meta_ads", label: "Meta Ads" },
+  { value: "website", label: "Website" },
+  { value: "referral", label: "Referral" },
+] as const;
 
 type Lead = {
   id: number;
   company_id: number;
-  title: string;
+  customer_id: number | null;
+  parent_lead_id: number | null;
+  title: string | null;
   contact_name: string | null;
   phone: string | null;
   email: string | null;
+  location: string | null;
   source: string | null;
-  status: string;
+  status: LeadStage | string;
   expected_value: number;
   follow_up_date: string | null;
+  next_followup_at: string | null;
+  reopen_date: string | null;
+  loss_reason: string | null;
+  sla_status: "normal" | "yellow_12h" | "red_24h" | "paused" | string;
+  is_ibp: boolean;
   notes: string | null;
   assigned_to: number | null;
   created_by: number | null;
   project_id: number | null;
+  created_at: string;
   updated_at: string;
 };
 
-const LABEL: Record<string, string> = {
-  New: "New",
-  Contacted: "Contacted",
-  Qualified: "Qualified",
-  Proposal: "Proposal sent",
-  Won: "Converted",
-  Lost: "Closed",
+const STAGE_META: Record<
+  string,
+  { label: string; badge: string; dot: string; text: string }
+> = {
+  new_lead: {
+    label: "New Lead",
+    badge: "bg-[#eef4ff] text-[#1d4ed8] border-[#dbeafe]",
+    dot: "bg-[#2563eb]",
+    text: "text-[#1d4ed8]",
+  },
+  contacted: {
+    label: "Contacted",
+    badge: "bg-sky-50 text-sky-700 border-sky-200/80",
+    dot: "bg-sky-600",
+    text: "text-sky-700",
+  },
+  proposal_sent: {
+    label: "Proposal Sent",
+    badge: "bg-amber-50 text-amber-800 border-amber-200/80",
+    dot: "bg-amber-500",
+    text: "text-amber-800",
+  },
+  negotiation: {
+    label: "Negotiation",
+    badge: "bg-slate-100 text-slate-800 border-slate-200",
+    dot: "bg-slate-600",
+    text: "text-slate-800",
+  },
+  on_hold: {
+    label: "On Hold",
+    badge: "bg-slate-100 text-slate-600 border-slate-200",
+    dot: "bg-slate-400",
+    text: "text-slate-600",
+  },
+  agreement_pending: {
+    label: "Agreement Pending",
+    badge: "bg-[#eef2ff] text-[#142352] border-[#c7d2fe]",
+    dot: "bg-[#1f2f7a]",
+    text: "text-[#142352]",
+  },
+  converted: {
+    label: "Converted",
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
+    dot: "bg-emerald-600",
+    text: "text-emerald-700",
+  },
+  lost: {
+    label: "Lost",
+    badge: "bg-rose-50 text-rose-700 border-rose-200/80",
+    dot: "bg-rose-500",
+    text: "text-rose-700",
+  },
 };
 
-const TEXT_TONE: Record<string, string> = {
-  New: "text-blue-700",
-  Contacted: "text-sky-700",
-  Qualified: "text-violet-700",
-  Proposal: "text-amber-700",
-  Won: "text-emerald-700",
-  Lost: "text-slate-500",
-};
-
-const BAR_TONE: Record<string, string> = {
-  New: "bg-blue-600",
-  Contacted: "bg-sky-500",
-  Qualified: "bg-violet-600",
-  Proposal: "bg-amber-500",
-  Won: "bg-emerald-600",
-  Lost: "bg-slate-300",
-};
-
-const DOT_TONE: Record<string, string> = {
-  New: "bg-blue-600",
-  Contacted: "bg-sky-500",
-  Qualified: "bg-violet-600",
-  Proposal: "bg-amber-500",
-  Won: "bg-emerald-600",
-  Lost: "bg-slate-400",
+const SOURCE_LABELS: Record<string, string> = {
+  manual: "Manual Entry",
+  radix_app: "RADIX App",
+  meta_ads: "Meta Ads",
+  website: "Website",
+  referral: "Referral",
 };
 
 const inputCls =
-  "w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 transition sm:text-sm focus:border-slate-900 focus:outline-none focus:ring-4 focus:ring-slate-900/5 disabled:bg-slate-50 disabled:text-slate-500";
-const btnSecondary =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:opacity-50";
+  "w-full min-w-0 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 transition sm:text-sm focus:border-[#1f2f7a] focus:outline-none focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
+const selectPillCls =
+  "min-h-[40px] rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
 const btnPrimary =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/30 disabled:opacity-50";
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
+const btnSecondary =
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
 const btnDanger =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-rose-200 bg-white px-4 py-2.5 text-sm font-medium text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/20 disabled:opacity-50";
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
 
-const grow = (el: HTMLTextAreaElement | null) => {
-  if (!el) return;
-  el.style.height = "auto";
-  el.style.height = `${el.scrollHeight + 2}px`;
+const todayISO = () => new Date().toLocaleDateString("en-CA");
+const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
+const isOpenLead = (l: Lead) => l.status !== "converted" && l.status !== "lost";
+
+const buildLeadSnapshot = (l: Partial<Lead> | null) =>
+  JSON.stringify({
+    company_id: l?.company_id ? Number(l.company_id) : null,
+    contact_name: (l?.contact_name ?? "").trim(),
+    phone: (l?.phone ?? "").trim(),
+    location: (l?.location ?? "").trim(),
+    source: l?.source || "manual",
+    status: l?.status || "new_lead",
+    expected_value: Number(l?.expected_value || 0),
+    follow_up_date: l?.follow_up_date || "",
+    reopen_date: l?.status === "on_hold" ? l?.reopen_date || "" : "",
+    loss_reason: l?.status === "lost" ? (l?.loss_reason ?? "").trim() : "",
+    notes: (l?.notes ?? "").trim(),
+    assigned_to: l?.assigned_to ? Number(l.assigned_to) : null,
+  });
+
+const cleanPhoneForWA = (phone: string | null) => {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  return digits.length === 10 ? `91${digits}` : digits;
 };
 
-const today = () => new Date().toLocaleDateString("en-CA"); // local YYYY-MM-DD
-const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
-const isOpen = (l: Lead) => l.status !== "Won" && l.status !== "Lost";
-const isDue = (l: Lead) => isOpen(l) && !!l.follow_up_date && l.follow_up_date <= today();
+const buildWhatsAppUrl = (lead: Lead, companyName: string) => {
+  const num = cleanPhoneForWA(lead.phone);
+  if (!num) return "";
+  const greeting = `Hello ${lead.contact_name || "there"}, greetings from ${
+    companyName || "Zac Holdings"
+  }. Thank you for your enquiry. How can we assist you?`;
+  return `https://wa.me/${num}?text=${encodeURIComponent(greeting)}`;
+};
+
+const computeLiveSla = (
+  lead: Lead
+): "normal" | "yellow_12h" | "red_24h" | "paused" => {
+  if (lead.status === "on_hold") return "paused";
+  if (lead.status === "converted" || lead.status === "lost") return "normal";
+  if (lead.sla_status === "red_24h") return "red_24h";
+
+  const now = Date.now();
+  if (lead.next_followup_at) {
+    const overdueMs = now - new Date(lead.next_followup_at).getTime();
+    if (overdueMs > 24 * 3600 * 1000) return "red_24h";
+  }
+  if (lead.status === "new_lead" && lead.created_at) {
+    const ageHours = (now - new Date(lead.created_at).getTime()) / (3600 * 1000);
+    if (ageHours >= 24) return "red_24h";
+    if (ageHours >= 12) return "yellow_12h";
+  }
+  return lead.sla_status === "yellow_12h" ? "yellow_12h" : "normal";
+};
 
 const formatDate = (value: string | null) => {
-  if (!value) return "No date";
-  const parsed = new Date(`${value}T00:00:00`);
+  if (!value) return "—";
+  const parsed = new Date(value.includes("T") ? value : `${value}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 };
 
-const StageLabel = ({ status }: { status: string }) => (
-  <span className={`inline-flex items-center gap-2 whitespace-nowrap text-xs font-semibold ${TEXT_TONE[status] ?? "text-slate-600"}`}>
-    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE[status] ?? "bg-slate-400"}`} aria-hidden="true" />
-    {LABEL[status] ?? status}
+/** Official corporate RADIX badge without decorative gradients or icons. */
+const RadixBadge = ({ isIbp, large = false }: { isIbp?: boolean; large?: boolean }) => (
+  <span
+    className={`inline-flex items-center gap-1.5 rounded-md bg-[#142352] font-bold tracking-wider text-white ${
+      large ? "px-2.5 py-1 text-[11px]" : "px-1.5 py-0.5 text-[10px]"
+    }`}
+    title="Source: RADIX App"
+  >
+    <span
+      aria-hidden="true"
+      className={`inline-flex items-center justify-center rounded-sm bg-white font-black leading-none text-[#142352] ${
+        large ? "h-4 w-4 text-[10px]" : "h-3.5 w-3.5 text-[9px]"
+      }`}
+    >
+      R
+    </span>
+    <span>RADIX</span>
+    {isIbp && (
+      <span className="border-l border-white/25 pl-1.5 text-[9px] font-semibold tracking-wider text-blue-100">
+        IBP
+      </span>
+    )}
   </span>
 );
 
-export default function LeadsPage() {
+const SlaIndicator = ({ sla }: { sla: "normal" | "yellow_12h" | "red_24h" | "paused" }) => {
+  if (sla === "red_24h") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+        SLA 24h Escalated
+      </span>
+    );
+  }
+  if (sla === "yellow_12h") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+        SLA 12h Pending
+      </span>
+    );
+  }
+  if (sla === "paused") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+        SLA Paused
+      </span>
+    );
+  }
+  return null;
+};
+
+const StagePill = ({ status }: { status: string }) => {
+  const meta = STAGE_META[status] || STAGE_META.new_lead;
+  return (
+    <span
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${meta.badge}`}
+    >
+      {meta.label}
+    </span>
+  );
+};
+
+export default function PipelinePage() {
   const { user, role, companyId, activeWorkspace, employeeId } = useAuthStore() as any;
-  const { employees, companies, fetchAllData } = useDataStore() as any;
+  const { employees, companies, agreementTemplates, fetchAllData } = useDataStore() as any;
 
   const r = String(role || "").toLowerCase();
   const level = r === "admin" ? "admin" : r.includes("head") ? "head" : "employee";
   const scope = activeWorkspace || (level === "admin" ? null : companyId);
+
   const me = employees.find(
     (e: any) =>
       Number(e.id) === Number(employeeId) ||
@@ -124,36 +292,73 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [owner, setOwner] = useState("");
-  const [dueOnly, setDueOnly] = useState(false);
-  const [view, setView] = useState<"list" | "board">("list");
+  const [notice, setNotice] = useState("");
 
+  // Navigation & Filters
+  const [tab, setTab] = useState<PipelineTab>("active");
+  const [view, setView] = useState<"board" | "list">("board");
+  const [search, setSearch] = useState("");
+  const [stageFilter, setStageFilter] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [slaOnly, setSlaOnly] = useState(false);
+  const [showFiltersMobile, setShowFiltersMobile] = useState(false);
+
+  // Detail / Intake Drawer
   const [editing, setEditing] = useState<Partial<Lead> | null>(null);
+  const [initialLeadSnapshot, setInitialLeadSnapshot] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
-  const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<"delete" | "convert" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Convert to Project Modal
+  const [convertModalLead, setConvertModalLead] = useState<Lead | null>(null);
+  const [convertError, setConvertError] = useState("");
+  const [convertForm, setConvertForm] = useState({
+    name: "",
+    description: "",
+    total_value: 0,
+    advance_paid: 0,
+    start_date: todayISO(),
+    due_date: "",
+  });
+
+  // Cross-Company Handoff Modal
+  const [handoffModalLead, setHandoffModalLead] = useState<Lead | null>(null);
+  const [handoffError, setHandoffError] = useState("");
+  const [handoffTargetCompany, setHandoffTargetCompany] = useState("");
+  const [handoffNotes, setHandoffNotes] = useState("");
 
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef(0);
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => setNotice(""), 3500);
+  };
 
   const load = useCallback(async () => {
     const current = ++request.current;
     setLoading(true);
     setError("");
-    setLeads([]);
     if (level !== "admin" && (!scope || !myId)) {
+      setLeads([]);
       setLoading(false);
       return;
     }
-    let q = supabase.from("leads").select("*").order("updated_at", { ascending: false }).limit(1000);
+
+    let q = supabase
+      .from("leads")
+      .select("*")
+      .order("updated_at", { ascending: false })
+      .limit(1000);
+
     if (scope) q = q.eq("company_id", scope);
     if (level === "employee") q = q.or(`assigned_to.eq.${myId},created_by.eq.${myId}`);
-    const { data, error } = await q;
+
+    const { data, error: fetchError } = await q;
     if (current !== request.current) return;
-    if (error) setError("Could not load leads: " + error.message);
+    if (fetchError) setError("Could not load leads. " + fetchError.message);
     else setLeads((data as Lead[]) || []);
     setLoading(false);
   }, [level, scope, myId]);
@@ -166,227 +371,560 @@ export default function LeadsPage() {
     if (editing && !dialog.current?.open) dialog.current?.showModal();
   }, [editing]);
 
-  const nameOf = (id: number | null) =>
-    employees.find((e: any) => Number(e.id) === id)?.name ?? "Unassigned";
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) {
+        if (convertModalLead) setConvertModalLead(null);
+        else if (handoffModalLead) setHandoffModalLead(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [convertModalLead, handoffModalLead, busy]);
 
-  const companyNameOf = (id: number | undefined) =>
+  const nameOf = (id: number | null) =>
+    employees.find((e: any) => Number(e.id) === Number(id))?.name ?? "Unassigned";
+
+  const companyNameOf = (id: number | undefined | null) =>
     companies.find((c: any) => Number(c.id) === Number(id))?.name ?? "";
 
-  const team = (company?: number) =>
+  const teamForCompany = (company?: number | null) =>
     employees.filter(
       (e: any) =>
         Number(e.company_id) === Number(company) ||
         e.company_roles?.some((c: any) => Number(c.company_id) === Number(company))
     );
 
-  const query = search.trim().toLowerCase();
-  const shown = useMemo(
+  // Metrics & Tab counts
+  const openLeads = useMemo(() => leads.filter(isOpenLead), [leads]);
+  const closedLeads = useMemo(() => leads.filter((l) => !isOpenLead(l)), [leads]);
+  const openValue = useMemo(
+    () => openLeads.reduce((s, l) => s + Number(l.expected_value || 0), 0),
+    [openLeads]
+  );
+  const slaRiskCount = useMemo(
     () =>
-      leads.filter(
-        (l) =>
-          (!status || l.status === status) &&
-          (!owner || String(l.assigned_to ?? "none") === owner) &&
-          (!dueOnly || isDue(l)) &&
-          [l.title, l.contact_name, l.phone, l.email].some((v) =>
-            (v || "").toLowerCase().includes(query)
-          )
-      ),
-    [leads, status, owner, dueOnly, query]
+      openLeads.filter((l) => {
+        const s = computeLiveSla(l);
+        return s === "yellow_12h" || s === "red_24h";
+      }).length,
+    [openLeads]
+  );
+  const radixCount = useMemo(
+    () => leads.filter((l) => l.source === "radix_app").length,
+    [leads]
+  );
+  const convertedCount = useMemo(
+    () => leads.filter((l) => l.status === "converted").length,
+    [leads]
   );
 
-  const open = useMemo(() => leads.filter(isOpen), [leads]);
-  const dueCount = useMemo(() => open.filter(isDue).length, [open]);
-  const openValue = useMemo(() => open.reduce((s, l) => s + Number(l.expected_value), 0), [open]);
-  const wonCount = useMemo(() => leads.filter((l) => l.status === "Won").length, [leads]);
-  const conversionRate = leads.length ? Math.round((wonCount / leads.length) * 100) : 0;
+  const tabStages = useMemo(() => {
+    if (tab === "active") return [...ACTIVE_STAGES];
+    if (tab === "closed") return [...CLOSED_STAGES];
+    return [...ALL_STAGES];
+  }, [tab]);
 
-  const stageCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    STATUSES.forEach((s) => {
-      map[s] = 0;
-    });
-    leads.forEach((l) => {
-      map[l.status] = (map[l.status] || 0) + 1;
-    });
-    return map;
-  }, [leads]);
+  const query = search.trim().toLowerCase();
 
-  const hasFilters = Boolean(status || owner || dueOnly || query);
+  const shown = useMemo(() => {
+    return leads.filter((l) => {
+      if (tab === "active" && !isOpenLead(l)) return false;
+      if (tab === "closed" && isOpenLead(l)) return false;
+      if (stageFilter && l.status !== stageFilter) return false;
+      if (sourceFilter && l.source !== sourceFilter) return false;
+      if (ownerFilter && String(l.assigned_to ?? "none") !== ownerFilter) return false;
+      if (slaOnly) {
+        const liveSla = computeLiveSla(l);
+        if (liveSla !== "yellow_12h" && liveSla !== "red_24h") return false;
+      }
+      if (!query) return true;
+      return [
+        l.title,
+        l.contact_name,
+        l.phone,
+        l.location,
+        l.notes,
+        companyNameOf(l.company_id),
+      ].some((v) => (v || "").toLowerCase().includes(query));
+    });
+  }, [leads, tab, stageFilter, sourceFilter, ownerFilter, slaOnly, query, companies]);
+
+  const visibleBoardStages = stageFilter ? [stageFilter] : tabStages;
+  const activeFilterCount =
+    Number(Boolean(stageFilter)) +
+    Number(Boolean(sourceFilter)) +
+    Number(Boolean(ownerFilter)) +
+    Number(slaOnly);
+  const hasFilters = Boolean(activeFilterCount || query);
 
   const isNew = editing && !editing.id;
-  const saved = leads.find((l) => l.id === editing?.id);
-  const locked = level !== "admin" && !!saved?.project_id;
+  const savedLead = leads.find((l) => l.id === editing?.id);
+  const locked = level !== "admin" && !!savedLead?.project_id;
+  const hasLeadChanges = useMemo(() => {
+    if (!editing || initialLeadSnapshot === null) return false;
+    return buildLeadSnapshot(editing) !== initialLeadSnapshot;
+  }, [editing, initialLeadSnapshot]);
 
-  function resetFilters() {
-    setStatus("");
-    setOwner("");
-    setDueOnly(false);
+  const childLeads = useMemo(
+    () =>
+      savedLead
+        ? leads.filter((l) => Number(l.parent_lead_id) === Number(savedLead.id))
+        : [],
+    [leads, savedLead]
+  );
+
+  const resetFilters = () => {
+    setStageFilter("");
+    setSourceFilter("");
+    setOwnerFilter("");
+    setSlaOnly(false);
     setSearch("");
-  }
-
-  function start(lead?: Lead) {
-    setFormError("");
-    setConfirm(null);
-    setStep(1);
-    setEditing(
-      lead
-        ? { ...lead }
-        : {
-            title: "",
-            status: "New",
-            source: "Manual",
-            expected_value: 0,
-            company_id: scope ? Number(scope) : undefined,
-            assigned_to: level === "employee" ? myId : null,
-          }
-    );
-  }
-
-  const close = () => {
-    dialog.current?.close();
-    setEditing(null);
-    setConfirm(null);
   };
 
-  const set = (patch: Partial<Lead>) => setEditing((e) => ({ ...e, ...patch }));
+  const switchTab = (next: PipelineTab) => {
+    setTab(next);
+    setStageFilter("");
+  };
 
-  async function run(action: () => PromiseLike<{ data: any; error: any }>) {
+  const openDrawer = (lead?: Lead) => {
+    setFormError("");
+    setConfirmDelete(false);
+    const draft: Partial<Lead> = lead
+      ? { ...lead }
+      : {
+          contact_name: "",
+          phone: "",
+          location: "",
+          company_id: scope ? Number(scope) : companies[0]?.id || undefined,
+          source: "manual",
+          status: "new_lead",
+          expected_value: 0,
+          is_ibp: false,
+          notes: "",
+          assigned_to: level === "employee" ? myId : null,
+        };
+    setEditing(draft);
+    setInitialLeadSnapshot(buildLeadSnapshot(draft));
+  };
+
+  const closeDrawer = () => {
+    dialog.current?.close();
+    setEditing(null);
+    setInitialLeadSnapshot(null);
+    setConfirmDelete(false);
+    setFormError("");
+  };
+
+  const patchEditing = (patch: Partial<Lead>) =>
+    setEditing((prev) => ({ ...prev, ...patch }));
+
+  const openConvertModal = (lead: Lead, overrides?: Partial<Lead>) => {
+    const merged = { ...lead, ...overrides };
+    setConvertError("");
+    setConvertModalLead(merged);
+    setConvertForm({
+      name: merged.title || merged.contact_name || "",
+      description: merged.notes || "",
+      total_value: Number(merged.expected_value || 0),
+      advance_paid: 0,
+      start_date: todayISO(),
+      due_date: "",
+    });
+  };
+
+  const handleSaveLead = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing || !hasLeadChanges || busy) return;
+    setFormError("");
+
+    const clientName = editing.contact_name?.trim() || "";
+    const phone = editing.phone?.trim() || "";
+
+    if (!clientName) return setFormError("Enter the client name.");
+    if (!phone) return setFormError("Enter a phone number to link the client record.");
+    if (!editing.company_id) return setFormError("Select a company.");
+
+    if (editing.status === "on_hold" && !editing.reopen_date) {
+      return setFormError("Select a re-open date before placing this lead on hold.");
+    }
+    if (editing.status === "lost" && !editing.loss_reason?.trim()) {
+      return setFormError("Enter a loss reason before marking this lead as lost.");
+    }
+
+    if (editing.id && editing.status === "converted" && !savedLead?.project_id) {
+      const target = savedLead || (editing as Lead);
+      const unsavedOverrides = {
+        contact_name: clientName,
+        title: editing.title?.trim() || clientName,
+        notes: editing.notes ?? target.notes,
+        expected_value: Number(editing.expected_value) || 0,
+      };
+      closeDrawer();
+      openConvertModal(target, unsavedOverrides);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const nextFollowupIso = editing.follow_up_date
+        ? new Date(`${editing.follow_up_date}T18:00:00`).toISOString()
+        : null;
+
+      const payload: Record<string, any> = {
+        company_id: Number(editing.company_id),
+        title: editing.title?.trim() || clientName,
+        contact_name: clientName,
+        phone,
+        location: editing.location?.trim() || null,
+        source: editing.source || "manual",
+        status: editing.status || "new_lead",
+        expected_value: Number(editing.expected_value) || 0,
+        follow_up_date: editing.follow_up_date || null,
+        next_followup_at: nextFollowupIso,
+        reopen_date: editing.status === "on_hold" ? editing.reopen_date || null : null,
+        loss_reason: editing.status === "lost" ? editing.loss_reason?.trim() || null : null,
+        notes: editing.notes?.trim() || null,
+        assigned_to: editing.assigned_to ? Number(editing.assigned_to) : null,
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error: saveError } = editing.id
+        ? await supabase.from("leads").update(payload).eq("id", editing.id)
+        : await supabase.from("leads").insert({ ...payload, created_by: myId });
+
+      if (saveError) throw saveError;
+      closeDrawer();
+      await load();
+      void fetchAllData?.();
+      showNotice(editing.id ? "Lead updated." : "Lead added.");
+    } catch (err: any) {
+      setFormError(err.message || "Could not save lead.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!editing?.id) return;
     setBusy(true);
     setFormError("");
     try {
-      const { data, error } = await action();
-      if (error) throw new Error(error.message);
-      if (Array.isArray(data) && !data.length)
-        throw new Error(
-          "Nothing was changed. The lead was edited by someone else, or you lack permission. Close and reload."
-        );
-      const converted = confirm === "convert";
-      close();
+      const { error: deleteError } = await supabase
+        .from("leads")
+        .delete()
+        .eq("id", editing.id);
+      if (deleteError) throw deleteError;
+      closeDrawer();
       await load();
-      if (converted) void fetchAllData?.();
-    } catch (e: any) {
-      setFormError(e.message || "Something went wrong. Try again.");
+      showNotice("Lead deleted.");
+    } catch (err: any) {
+      setFormError(err.message || "Could not delete lead.");
     } finally {
       setBusy(false);
-      setConfirm(null);
     }
-  }
+  };
 
-  function save(event: FormEvent) {
-    event.preventDefault();
-    const f = editing!;
-    if (!f.id && step === 1) return setStep(2);
-    const fail = (message: string, at = 1) => {
-      setStep(at);
-      setFormError(message);
-    };
-    if (!f.title?.trim()) return fail("Enter a lead title.");
-    if (!f.company_id) return fail("Select a company.");
-    if (!f.phone?.trim() && !f.email?.trim()) return fail("Enter a phone number or email.");
-    const row = {
-      title: f.title.trim(),
-      company_id: f.company_id,
-      contact_name: f.contact_name?.trim() || null,
-      phone: f.phone?.trim() || null,
-      email: f.email?.trim() || null,
-      source: f.source || null,
-      status: f.status,
-      expected_value: Number(f.expected_value) || 0,
-      follow_up_date: f.follow_up_date || null,
-      notes: f.notes?.trim() || null,
-      assigned_to: f.assigned_to || null,
-      updated_at: new Date().toISOString(),
-    };
-    void run(() =>
-      f.id
-        ? supabase.from("leads").update(row).eq("id", f.id).eq("updated_at", f.updated_at!).select()
-        : supabase.from("leads").insert({ ...row, created_by: myId }).select()
-    );
-  }
+  const handleGenerateOtpAgreement = async () => {
+    if (!savedLead) return;
+    if (!savedLead.customer_id) {
+      return setFormError("Save this lead with a valid phone number first to link a client record.");
+    }
 
-  const labelCls = "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
+    setBusy(true);
+    setFormError("");
+    try {
+      const template = (agreementTemplates || []).find(
+        (t: any) => Number(t.company_id) === Number(savedLead.company_id)
+      );
+      const compName = companyNameOf(savedLead.company_id) || "Zac Holdings";
+      const content =
+        template?.content ||
+        `CLIENT SERVICE AGREEMENT\n\nCompany: ${compName}\nClient: ${
+          savedLead.contact_name || savedLead.title
+        }\nPhone: ${savedLead.phone || "N/A"}\nEstimated Value: ${money(
+          savedLead.expected_value
+        )}\n\nScope & Notes:\n${savedLead.notes || "As discussed."}\n\nAccepted via OTP verification.`;
 
-  const field = (label: string, key: keyof Lead, type = "text", placeholder = "") => (
-    <label className={labelCls}>
-      {label}
-      <input
-        className={inputCls}
-        type={type}
-        placeholder={placeholder}
-        min={type === "number" ? 0 : undefined}
-        value={(editing?.[key] as string | number) ?? ""}
-        onChange={(e) => set({ [key]: e.target.value })}
-      />
-    </label>
-  );
+      const { data, error: agError } = await supabase
+        .from("client_agreements")
+        .insert({
+          company_id: savedLead.company_id,
+          customer_id: savedLead.customer_id,
+          template_id: template?.id || null,
+          title: `OTP Agreement - ${savedLead.contact_name || savedLead.title}`,
+          content,
+          status: "pending",
+          created_by: myId,
+        })
+        .select("id")
+        .single();
+
+      if (agError) throw agError;
+      void fetchAllData?.();
+      showNotice(`Agreement generated (Ref: ${String(data.id).slice(0, 8)}).`);
+    } catch (err: any) {
+      setFormError(err.message || "Failed to generate agreement.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConvertSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!convertModalLead || !convertForm.name.trim()) return;
+    setConvertError("");
+
+    setBusy(true);
+    try {
+      const { error: convError } = await supabase.rpc("convert_lead_to_project", {
+        p_lead_id: convertModalLead.id,
+        p_project_name: convertForm.name.trim(),
+        p_description: convertForm.description.trim(),
+        p_total_value: Number(convertForm.total_value) || 0,
+        p_advance_paid: Number(convertForm.advance_paid) || 0,
+        p_start_date: convertForm.start_date || todayISO(),
+        p_due_date: convertForm.due_date || null,
+        p_actor_id: myId,
+      });
+
+      if (convError) throw convError;
+      setConvertModalLead(null);
+      await load();
+      await fetchAllData?.();
+      showNotice("Project created from lead.");
+    } catch (err: any) {
+      setConvertError(err.message || "Could not convert lead to project.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHandoffSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!handoffModalLead || !handoffTargetCompany) return;
+    setHandoffError("");
+
+    setBusy(true);
+    try {
+      const { error: handoffErr } = await supabase.rpc("create_handoff_sub_lead", {
+        p_parent_lead_id: handoffModalLead.id,
+        p_target_company_id: Number(handoffTargetCompany),
+        p_notes: handoffNotes.trim() || null,
+        p_actor_id: myId,
+      });
+
+      if (handoffErr) throw handoffErr;
+      setHandoffModalLead(null);
+      setHandoffTargetCompany("");
+      setHandoffNotes("");
+      await load();
+      showNotice("Internal sub-lead created.");
+    } catch (err: any) {
+      setHandoffError(err.message || "Could not create handoff lead.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!user) return null;
 
-  const steps = ["Lead details", "Follow-up & notes"];
-  const visibleBoardStatuses = status ? [status] : STATUSES;
-  const roleLabel =
-    level === "admin" ? "Admin workspace" : level === "head" ? "Head workspace" : "Employee workspace";
+  const labelCls = "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
+  const scopeLabel =
+    scope && companyNameOf(Number(scope))
+      ? companyNameOf(Number(scope)).toUpperCase()
+      : "LEAD PIPELINE";
+
+  const renderLeadCard = (l: Lead, showStage = false) => {
+    const liveSla = computeLiveSla(l);
+    const compName = companyNameOf(l.company_id);
+    const waUrl = buildWhatsAppUrl(l, compName);
+    const isOverdueBorder =
+      liveSla === "red_24h"
+        ? "border-rose-300"
+        : liveSla === "yellow_12h"
+        ? "border-amber-300"
+        : "border-slate-200/90";
+
+    return (
+      <article
+        key={l.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => openDrawer(l)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openDrawer(l);
+          }
+        }}
+        className={`group flex cursor-pointer flex-col rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-blue-300/80 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/30 ${isOverdueBorder}`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[15px] font-bold text-[#0f172a]">
+              {l.contact_name || l.title || "Unnamed Lead"}
+            </h3>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              {liveSla !== "normal" ? (
+                <SlaIndicator sla={liveSla} />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      STAGE_META[l.status]?.dot || "bg-slate-400"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {l.project_id
+                    ? `Project #${l.project_id}`
+                    : l.parent_lead_id
+                    ? "Sub-Lead"
+                    : SOURCE_LABELS[l.source || "manual"] || "Manual"}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {l.source === "radix_app" ? (
+            <RadixBadge isIbp={l.is_ibp} />
+          ) : showStage ? (
+            <StagePill status={l.status} />
+          ) : null}
+        </div>
+
+        {showStage && l.source === "radix_app" && (
+          <div className="mt-2">
+            <StagePill status={l.status} />
+          </div>
+        )}
+
+        <div className="mt-3.5 space-y-1.5 text-[13px] text-slate-600">
+          {compName && (
+            <p className="flex items-center gap-2 truncate">
+              <Building2 size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+              <span className="truncate">{compName}</span>
+            </p>
+          )}
+          {l.location && (
+            <p className="flex items-center gap-2 truncate">
+              <MapPin size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+              <span className="truncate">{l.location}</span>
+            </p>
+          )}
+          {l.status === "on_hold" && l.reopen_date && (
+            <p className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <CalendarClock size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
+              Re-opens {formatDate(l.reopen_date)}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-4 flex items-end justify-between gap-3 border-t border-slate-100 pt-3.5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Est. Value
+            </p>
+            <p className="mt-0.5 text-[16px] font-bold tabular-nums text-[#0f172a]">
+              {money(l.expected_value)}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {l.phone && (
+              <a
+                href={`tel:${l.phone}`}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Call ${l.contact_name || l.phone}`}
+                title={`Call ${l.phone}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#f8fafc] text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
+              >
+                <Phone size={15} />
+              </a>
+            )}
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`WhatsApp ${l.contact_name || l.phone}`}
+                title="Open WhatsApp with company greeting"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+              >
+                <MessageCircle size={15} />
+              </a>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
-    <section className="mx-auto w-full max-w-[1360px] space-y-6 px-4 py-6 text-slate-900 sm:px-6 lg:px-8">
+    <section className="mx-auto w-full max-w-[1400px] space-y-6 pb-8 text-[#0f172a]">
       <style>{`
         @keyframes lead-drawer-in {
-          from { opacity: 0; transform: translateX(24px); }
+          from { opacity: 0; transform: translateX(20px); }
           to { opacity: 1; transform: translateX(0); }
         }
         dialog[open].lead-drawer {
-          animation: lead-drawer-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+          animation: lead-drawer-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
         }
         @media (prefers-reduced-motion: reduce) {
           dialog[open].lead-drawer { animation: none; }
         }
       `}</style>
 
-      {/* Architectural Masthead */}
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#142352] px-4 py-2.5 text-sm font-semibold text-white shadow-lg sm:bottom-6 sm:left-auto sm:right-6 sm:translate-x-0"
+        >
+          <Check size={15} className="text-emerald-400" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-medium text-slate-500">
-            {scope && companyNameOf(Number(scope)) ? companyNameOf(Number(scope)) : roleLabel}
-            <span aria-hidden="true"> · </span>
-            Pipeline
-          </p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
-            {level === "employee" ? "My leads" : "Leads"}
+          <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
+            {scopeLabel}
+          </span>
+          <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-[#0f172a] sm:text-[38px] sm:leading-none">
+            {level === "employee" ? "My Leads." : "Leads."}
           </h1>
-          <p className="mt-1.5 text-sm text-slate-500">
-            Track every enquiry and turn qualified deals into projects.
-          </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <div
             role="group"
-            aria-label="View mode"
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5"
+            aria-label="Layout view"
+            className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs"
           >
-            <button
-              type="button"
-              aria-pressed={view === "list"}
-              onClick={() => setView("list")}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                view === "list"
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <List size={14} /> List
-            </button>
             <button
               type="button"
               aria-pressed={view === "board"}
               onClick={() => setView("board")}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
                 view === "board"
-                  ? "bg-slate-900 text-white"
+                  ? "bg-[#142352] text-white"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <LayoutGrid size={14} /> Board
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${
+                view === "list"
+                  ? "bg-[#142352] text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <List size={14} /> List
             </button>
           </div>
 
@@ -394,144 +932,155 @@ export default function LeadsPage() {
             type="button"
             className={`${btnPrimary} flex-1 sm:flex-none`}
             disabled={!myId && level !== "admin"}
-            onClick={() => start()}
+            onClick={() => openDrawer()}
           >
-            <Plus size={16} /> Add lead
+            <Plus size={16} /> Add Lead
           </button>
         </div>
       </header>
 
-      {/* Hairline Ledger KPI Strip + Interactive Stage Bar */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="grid grid-cols-2 divide-y divide-slate-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="p-5 sm:px-6">
-            <p className="text-xs font-medium text-slate-500">Active leads</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-3xl">
-              {open.length}
-            </p>
-            <p className="mt-1 text-xs tabular-nums text-slate-500">{leads.length} total recorded</p>
-          </div>
-
-          <div className="p-5 sm:px-6">
-            <p className="text-xs font-medium text-slate-500">Follow-ups due</p>
-            <p
-              className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl ${
-                dueCount > 0 ? "text-rose-700" : "text-slate-900"
-              }`}
-            >
-              {dueCount}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {dueCount > 0 ? "Due today or overdue" : "All caught up"}
-            </p>
-          </div>
-
-          <div className="p-5 sm:px-6">
-            <p className="text-xs font-medium text-slate-500">Active value</p>
-            <p className="mt-2 break-words text-2xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-3xl">
-              {money(openValue)}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">Across open stages</p>
-          </div>
-
-          <div className="p-5 sm:px-6">
-            <p className="text-xs font-medium text-slate-500">Converted</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-3xl">
-              {wonCount}
-            </p>
-            <p className="mt-1 text-xs tabular-nums text-slate-500">
-              {conversionRate}% conversion rate
-            </p>
-          </div>
+      <div className="flex flex-col gap-3 border-b border-slate-200 pb-0 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex gap-6 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[
+            { id: "active" as const, label: "Active Leads", count: openLeads.length },
+            { id: "closed" as const, label: "Converted & Lost", count: closedLeads.length },
+            { id: "all" as const, label: "All Stages", count: leads.length },
+          ].map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => switchTab(item.id)}
+                className={`relative inline-flex items-center gap-2 whitespace-nowrap pb-3.5 text-sm font-bold transition ${
+                  active ? "text-[#142352]" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span>{item.label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    active ? "bg-[#eff5ff] text-[#1d4ed8]" : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {item.count}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#1f2f7a]"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Proportion bar: click any stage segment to filter */}
-        <div
-          className="flex h-1.5 w-full bg-slate-100"
-          role="group"
-          aria-label="Pipeline stage distribution"
-        >
-          {leads.length > 0 &&
-            STATUSES.map((s) => {
-              const count = stageCounts[s];
-              if (!count) return null;
-              const pct = (count / leads.length) * 100;
-              const active = !status || status === s;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  title={`${LABEL[s]}: ${count}`}
-                  aria-label={`Filter by ${LABEL[s]} (${count})`}
-                  onClick={() => setStatus(status === s ? "" : s)}
-                  style={{ width: `${pct}%` }}
-                  className={`h-full transition-opacity ${BAR_TONE[s]} ${
-                    active ? "opacity-100" : "opacity-25 hover:opacity-60"
-                  }`}
-                />
-              );
-            })}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3 text-xs font-semibold text-slate-500">
+          <span>
+            Open Value{" "}
+            <strong className="ml-1 tabular-nums text-[#0f172a]">{money(openValue)}</strong>
+          </span>
+          <button
+            type="button"
+            aria-pressed={slaOnly}
+            onClick={() => setSlaOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+              slaOnly
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : slaRiskCount > 0
+                ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            SLA Alerts <strong className="tabular-nums">{slaRiskCount}</strong>
+          </button>
+          <button
+            type="button"
+            aria-pressed={sourceFilter === "radix_app"}
+            onClick={() =>
+              setSourceFilter((prev) => (prev === "radix_app" ? "" : "radix_app"))
+            }
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+              sourceFilter === "radix_app"
+                ? "border-[#142352] bg-[#142352] text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+            }`}
+          >
+            RADIX <strong className="tabular-nums">{radixCount}</strong>
+          </button>
+          <span className="hidden md:inline">
+            Converted{" "}
+            <strong className="ml-1 tabular-nums text-emerald-700">{convertedCount}</strong>
+          </span>
         </div>
       </div>
 
-      {/* Main Workspace */}
-      <div className="space-y-4">
-        {/* Underline Stage Tabs + Search Controls */}
-        <div className="border-b border-slate-200">
-          <div className="flex gap-6 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {["", ...STATUSES].map((s) => {
-              const count = s ? stageCounts[s] : leads.length;
-              const active = status === s;
-              return (
-                <button
-                  key={s || "all"}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setStatus(s)}
-                  className={`relative inline-flex items-center gap-2 whitespace-nowrap shrink-0 pb-3 text-sm font-medium transition ${
-                    active ? "text-slate-900" : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <span>{s ? LABEL[s] : "All"}</span>
-                  <span className="text-xs tabular-nums text-slate-400">{count}</span>
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div className="relative flex min-w-0 flex-1 items-center">
             <Search
               size={16}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3.5 text-slate-400"
+              aria-hidden="true"
             />
             <input
-              className={`${inputCls} !pl-10`}
               aria-label="Search leads"
-              placeholder="Search lead, contact, phone, or email"
+              placeholder="Search by client name, phone, location, or company..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <button
+            type="button"
+            onClick={() => setShowFiltersMobile((v) => !v)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 text-sm font-semibold text-slate-700 sm:hidden"
+          >
+            <SlidersHorizontal size={14} />
+            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </button>
+
+          <div className="hidden items-center gap-2 sm:flex">
+            <select
+              aria-label="Filter by stage"
+              className={`${selectPillCls} min-w-[140px]`}
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+            >
+              <option value="">All Stages</option>
+              {tabStages.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_META[s].label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by source"
+              className={`${selectPillCls} min-w-[136px]`}
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+            >
+              <option value="">All Sources</option>
+              {SOURCES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+
             {level !== "employee" && (
               <select
-                className={`${inputCls} flex-1 sm:!w-48 sm:flex-none`}
-                aria-label="Assignee"
-                value={owner}
-                onChange={(e) => setOwner(e.target.value)}
+                aria-label="Filter by owner"
+                className={`${selectPillCls} min-w-[144px]`}
+                value={ownerFilter}
+                onChange={(e) => setOwnerFilter(e.target.value)}
               >
-                <option value="">All assignees</option>
+                <option value="">All Owners</option>
                 <option value="none">Unassigned</option>
-                {(scope ? team(scope) : employees).map((e: any) => (
+                {(scope ? teamForCompany(scope) : employees).map((e: any) => (
                   <option key={e.id} value={String(e.id)}>
                     {e.name}
                   </option>
@@ -539,464 +1088,633 @@ export default function LeadsPage() {
               </select>
             )}
 
-            <button
-              type="button"
-              aria-pressed={dueOnly}
-              onClick={() => setDueOnly((v) => !v)}
-              className={`inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg border px-3.5 py-2.5 text-sm font-medium transition ${
-                dueOnly
-                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              <CalendarClock size={15} />
-              Due only
-            </button>
-
             {hasFilters && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                title="Reset filters"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
               >
-                <RotateCcw size={14} /> Reset
+                <RotateCcw size={15} />
               </button>
             )}
           </div>
         </div>
 
-        {/* Alerts */}
-        {error && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              className="font-semibold underline underline-offset-2"
-              onClick={() => void load()}
+        {showFiltersMobile && (
+          <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 sm:hidden">
+            <select
+              aria-label="Filter by stage"
+              className={selectPillCls}
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
             >
-              Try again
-            </button>
-          </div>
-        )}
-        {!myId && level !== "admin" && (
-          <p
-            role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            Your login is not linked to an employee record. Ask an admin.
-          </p>
-        )}
+              <option value="">All Stages</option>
+              {tabStages.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_META[s].label}
+                </option>
+              ))}
+            </select>
 
-        {/* Loading Skeleton */}
-        {loading ? (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-            {[0, 1, 2, 3, 4].map((row) => (
-              <div key={row} className="grid gap-3 px-5 py-4 sm:grid-cols-[2.2fr_1fr_1fr_1fr_1fr]">
-                <div className="space-y-2">
-                  <div className="h-4 w-48 animate-pulse rounded bg-slate-100" />
-                  <div className="h-3 w-32 animate-pulse rounded bg-slate-100" />
-                </div>
-                <div className="hidden h-4 w-20 animate-pulse rounded bg-slate-100 sm:block" />
-                <div className="hidden h-4 w-24 animate-pulse rounded bg-slate-100 sm:ml-auto sm:block" />
-                <div className="hidden h-4 w-20 animate-pulse rounded bg-slate-100 sm:block" />
-                <div className="hidden h-4 w-24 animate-pulse rounded bg-slate-100 sm:block" />
-              </div>
-            ))}
-          </div>
-        ) : shown.length === 0 ? (
-          /* Empty State */
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-            <p className="text-base font-semibold text-slate-900">
-              {leads.length ? "No leads match your filters" : "No leads yet"}
-            </p>
-            <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500">
-              {leads.length
-                ? "Try clearing your search or switching back to all stages."
-                : "Capture your first enquiry to start tracking follow-ups and pipeline value."}
-            </p>
-            <div className="mt-5 flex justify-center gap-2">
-              {leads.length > 0 ? (
-                <button type="button" className={btnSecondary} onClick={resetFilters}>
-                  Clear filters
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={btnPrimary}
-                  disabled={!myId && level !== "admin"}
-                  onClick={() => start()}
-                >
-                  <Plus size={16} /> Add lead
-                </button>
-              )}
-            </div>
-          </div>
-        ) : view === "list" ? (
-          /* Executive Ledger Table View */
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="hidden grid-cols-[minmax(0,2.2fr)_140px_130px_130px_minmax(0,1fr)_20px] items-center gap-4 border-b border-slate-200 bg-slate-50/70 px-5 py-3 text-xs font-medium text-slate-500 md:grid">
-              <span>Lead & contact</span>
-              <span>Stage</span>
-              <span className="text-right">Expected value</span>
-              <span>Follow-up</span>
-              <span>Owner</span>
-              <span aria-hidden="true" />
-            </div>
+            <select
+              aria-label="Filter by source"
+              className={selectPillCls}
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+            >
+              <option value="">All Sources</option>
+              {SOURCES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
 
-            <ul className="divide-y divide-slate-100">
-              {shown.map((l) => {
-                const overdue = isDue(l);
-                const meta = [l.contact_name, l.phone || l.email].filter(Boolean).join(" · ");
-                return (
-                  <li key={l.id}>
-                    <button
-                      type="button"
-                      onClick={() => start(l)}
-                      className="group grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-5 py-4 text-left transition hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none md:grid-cols-[minmax(0,2.2fr)_140px_130px_130px_minmax(0,1fr)_20px]"
-                    >
-                      <span className="min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-slate-900">
-                            {l.title}
-                          </span>
-                          {l.project_id && (
-                            <Lock
-                              size={12}
-                              aria-label="Converted to project"
-                              className="shrink-0 text-emerald-600"
-                            />
-                          )}
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-slate-500">
-                          {meta || "No contact info"}
-                          {l.source ? ` · ${l.source}` : ""}
-                        </span>
-                      </span>
+            {level !== "employee" && (
+              <select
+                aria-label="Filter by owner"
+                className={`${selectPillCls} col-span-2`}
+                value={ownerFilter}
+                onChange={(e) => setOwnerFilter(e.target.value)}
+              >
+                <option value="">All Owners</option>
+                <option value="none">Unassigned</option>
+                {(scope ? teamForCompany(scope) : employees).map((e: any) => (
+                  <option key={e.id} value={String(e.id)}>
+                    {e.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
-                      <span className="justify-self-end md:justify-self-start">
-                        <StageLabel status={l.status} />
-                      </span>
-
-                      <span className="text-sm font-semibold tabular-nums text-slate-900 md:text-right">
-                        {money(l.expected_value)}
-                      </span>
-
-                      <span
-                        className={`justify-self-end text-xs tabular-nums md:justify-self-start ${
-                          overdue ? "font-semibold text-rose-700" : "text-slate-500"
-                        }`}
-                      >
-                        {l.follow_up_date
-                          ? `${overdue ? "Due " : ""}${formatDate(l.follow_up_date)}`
-                          : "—"}
-                      </span>
-
-                      <span className="col-span-2 truncate text-xs text-slate-500 md:col-span-1">
-                        <span className="md:hidden">Owner: </span>
-                        {nameOf(l.assigned_to)}
-                      </span>
-
-                      <ChevronRight
-                        size={16}
-                        aria-hidden="true"
-                        className="hidden text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-600 md:block"
-                      />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : (
-          /* Pipeline Board View */
-          <div className="flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory">
-            {visibleBoardStatuses.map((stage) => {
-              const items = shown.filter((l) => l.status === stage);
-              const stageSum = items.reduce((sum, l) => sum + Number(l.expected_value), 0);
-              return (
-                <div
-                  key={stage}
-                  className="flex w-[290px] shrink-0 snap-start flex-col rounded-xl border border-slate-200 bg-slate-50/70"
-                >
-                  <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5">
-                    <div>
-                      <StageLabel status={stage} />
-                      <p className="mt-1 text-xs font-medium tabular-nums text-slate-500">
-                        {money(stageSum)}
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold tabular-nums text-slate-400">
-                      {items.length}
-                    </span>
-                  </div>
-
-                  <div className="flex-1 space-y-2.5 p-3">
-                    {items.length === 0 ? (
-                      <p className="px-2 py-6 text-center text-xs text-slate-400">No leads</p>
-                    ) : (
-                      items.map((l) => {
-                        const overdue = isDue(l);
-                        return (
-                          <button
-                            key={l.id}
-                            type="button"
-                            onClick={() => start(l)}
-                            className="w-full rounded-lg border border-slate-200 bg-white p-3.5 text-left transition hover:border-slate-300 hover:bg-slate-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">
-                                {l.title}
-                              </p>
-                              {l.project_id && (
-                                <Lock
-                                  size={12}
-                                  aria-label="Converted"
-                                  className="mt-0.5 shrink-0 text-emerald-600"
-                                />
-                              )}
-                            </div>
-                            <p className="mt-1 truncate text-xs text-slate-500">
-                              {l.contact_name || l.phone || l.email || "No contact"}
-                            </p>
-                            <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
-                              <span className="font-semibold tabular-nums text-slate-900">
-                                {money(l.expected_value)}
-                              </span>
-                              <span
-                                className={`tabular-nums ${
-                                  overdue ? "font-semibold text-rose-700" : "text-slate-500"
-                                }`}
-                              >
-                                {formatDate(l.follow_up_date)}
-                              </span>
-                            </div>
-                            <p className="mt-1.5 truncate text-[11px] text-slate-400">
-                              {nameOf(l.assigned_to)}
-                            </p>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="col-span-2 inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700"
+              >
+                <RotateCcw size={13} /> Clear all filters
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Right-Docked Slide-Over Editor Drawer */}
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            className="font-bold underline underline-offset-2"
+            onClick={() => void load()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!myId && level !== "admin" && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800"
+        >
+          Your account is not linked to an employee record. Contact an administrator.
+        </p>
+      )}
+
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="h-44 animate-pulse rounded-2xl border border-slate-200 bg-white"
+            />
+          ))}
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+          <p className="text-base font-bold text-[#0f172a]">
+            {leads.length ? "No leads match these filters" : "No leads recorded yet"}
+          </p>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500">
+            {leads.length
+              ? "Try clearing your search or switching to another stage tab."
+              : "Add your first enquiry to track follow-ups and project conversions."}
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            {leads.length > 0 && hasFilters ? (
+              <button type="button" className={btnSecondary} onClick={resetFilters}>
+                Clear Filters
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={!myId && level !== "admin"}
+                onClick={() => openDrawer()}
+              >
+                <Plus size={16} /> Add Lead
+              </button>
+            )}
+          </div>
+        </div>
+      ) : view === "board" ? (
+        <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory [-ms-overflow-style:none] [scrollbar-width:thin]">
+          {visibleBoardStages.map((stage) => {
+            const items = shown.filter((l) => l.status === stage);
+            const stageSum = items.reduce(
+              (sum, l) => sum + Number(l.expected_value || 0),
+              0
+            );
+            const meta = STAGE_META[stage];
+
+            return (
+              <div
+                key={stage}
+                className="flex w-[84vw] max-w-[310px] shrink-0 snap-start flex-col rounded-2xl border border-slate-200/80 bg-[#f4f7fc] sm:w-[300px]"
+              >
+                <div className="flex items-center justify-between gap-2 px-4 py-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${meta.dot}`}
+                        aria-hidden="true"
+                      />
+                      <h2 className="truncate text-sm font-bold text-[#0f172a]">
+                        {meta.label}
+                      </h2>
+                    </div>
+                    <p className="mt-0.5 pl-4 text-xs font-medium tabular-nums text-slate-500">
+                      {money(stageSum)}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold tabular-nums text-slate-600 ring-1 ring-slate-200/80">
+                    {items.length}
+                  </span>
+                </div>
+
+                <div className="flex-1 space-y-3 px-3 pb-3">
+                  {items.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200/90 bg-white/50 py-10 text-center text-xs font-medium text-slate-400">
+                      No leads
+                    </div>
+                  ) : (
+                    items.map((l) => renderLeadCard(l, false))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:hidden">
+            {shown.map((l) => renderLeadCard(l, true))}
+          </div>
+
+          <div className="hidden overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] md:block">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-slate-200 bg-[#f8fafc] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3.5 pl-5 pr-3">Client</th>
+                  <th className="px-3 py-3.5">Stage & SLA</th>
+                  <th className="px-3 py-3.5 text-right">Est. Value</th>
+                  <th className="px-3 py-3.5">Follow-up</th>
+                  <th className="px-3 py-3.5">Owner</th>
+                  <th className="py-3.5 pl-3 pr-5 text-right">Contact</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {shown.map((l) => {
+                  const liveSla = computeLiveSla(l);
+                  const compName = companyNameOf(l.company_id);
+                  const waUrl = buildWhatsAppUrl(l, compName);
+
+                  return (
+                    <tr
+                      key={l.id}
+                      onClick={() => openDrawer(l)}
+                      className="cursor-pointer transition hover:bg-[#f8fafc]"
+                    >
+                      <td className="py-4 pl-5 pr-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#0f172a]">
+                            {l.contact_name || l.title}
+                          </span>
+                          {l.source === "radix_app" && <RadixBadge isIbp={l.is_ibp} />}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {[compName, l.location, l.phone].filter(Boolean).join(" · ")}
+                        </p>
+                      </td>
+
+                      <td className="px-3 py-4">
+                        <div className="flex flex-col items-start gap-1">
+                          <StagePill status={l.status} />
+                          <SlaIndicator sla={liveSla} />
+                        </div>
+                      </td>
+
+                      <td className="px-3 py-4 text-right font-bold tabular-nums text-[#0f172a]">
+                        {money(l.expected_value)}
+                      </td>
+
+                      <td className="px-3 py-4 text-xs font-medium text-slate-600 tabular-nums">
+                        {l.status === "on_hold" && l.reopen_date
+                          ? `Re-open ${formatDate(l.reopen_date)}`
+                          : formatDate(l.follow_up_date)}
+                      </td>
+
+                      <td className="px-3 py-4 text-xs text-slate-600">
+                        {nameOf(l.assigned_to)}
+                      </td>
+
+                      <td className="py-4 pl-3 pr-5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {l.phone && (
+                            <a
+                              href={`tel:${l.phone}`}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Call ${l.contact_name || l.phone}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
+                            >
+                              <Phone size={15} />
+                            </a>
+                          )}
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`WhatsApp ${l.contact_name || l.phone}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+                            >
+                              <MessageCircle size={15} />
+                            </a>
+                          )}
+                          <ChevronRight size={16} className="ml-1 text-slate-300" />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
       {editing && (
         <dialog
           ref={dialog}
-          aria-label="Lead editor"
+          aria-label={isNew ? "Add Lead" : "Lead Details"}
           onClick={(e) => {
-            if (e.target === dialog.current && !busy) close();
+            if (e.target === dialog.current && !busy) closeDrawer();
           }}
           onCancel={(e) => {
             e.preventDefault();
-            if (!busy) close();
+            if (!busy) closeDrawer();
           }}
-          className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[540px] overflow-hidden border-l border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/35 backdrop:backdrop-blur-[2px]"
+          className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[540px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-[2px]"
         >
-          <form onSubmit={save} noValidate className="flex h-full flex-col">
-            {/* Drawer Header */}
-            <header className="shrink-0 border-b border-slate-200 px-6 pb-0 pt-5">
-              <div className="flex items-start justify-between gap-4">
+          <form onSubmit={handleSaveLead} noValidate className="flex h-full flex-col">
+            <header className="shrink-0 border-b border-slate-200 px-5 py-5 sm:px-6">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-500">{roleLabel}</p>
-                  <h2 className="mt-1 truncate text-xl font-semibold tracking-tight text-slate-900">
-                    {isNew ? "New lead" : locked ? "Converted lead" : "Edit lead"}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-xl font-bold text-[#0f172a]">
+                      {isNew ? "New Lead" : editing.contact_name || editing.title}
+                    </h2>
+                    {editing.source === "radix_app" && (
+                      <RadixBadge isIbp={editing.is_ibp} large />
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-slate-500">
+                    {isNew
+                      ? "Phone number auto-links to the Master Client database."
+                      : `Lead #${editing.id} · ${companyNameOf(editing.company_id)}${
+                          editing.parent_lead_id ? ` · From Lead #${editing.parent_lead_id}` : ""
+                        }`}
+                  </p>
                 </div>
                 <button
                   type="button"
                   aria-label="Close"
                   disabled={busy}
-                  onClick={close}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                  onClick={closeDrawer}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <X size={16} />
+                  <X size={17} />
                 </button>
               </div>
 
-              <div className="mt-5 flex gap-6">
-                {steps.map((name, i) => {
-                  const active = step === i + 1;
-                  return (
-                    <button
-                      type="button"
-                      key={name}
-                      onClick={() => setStep(i + 1)}
-                      className={`relative whitespace-nowrap pb-3 text-xs font-semibold transition ${
-                        active ? "text-slate-900" : "text-slate-400 hover:text-slate-700"
-                      }`}
+              {!isNew && savedLead && (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {savedLead.phone && (
+                    <a
+                      href={`tel:${savedLead.phone}`}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
-                      {i + 1}. {name}
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                      <Phone size={13} /> Call
+                    </a>
+                  )}
+                  {savedLead.phone && (
+                    <a
+                      href={buildWhatsAppUrl(savedLead, companyNameOf(savedLead.company_id))}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                    >
+                      <MessageCircle size={13} /> WhatsApp
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHandoffError("");
+                      setHandoffModalLead(savedLead);
+                      setHandoffTargetCompany("");
+                      setHandoffNotes("");
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-blue-200 bg-[#eff5ff] px-3.5 text-xs font-semibold text-[#1f2f7a] transition hover:bg-blue-100/70"
+                  >
+                    <ArrowRightLeft size={13} /> Cross-Company Handoff
+                  </button>
+                </div>
+              )}
             </header>
 
-            {/* Drawer Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
               {locked && (
-                <div className="mb-5 flex items-center gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
                   <Lock size={14} className="shrink-0" />
-                  <span>This lead has been converted to a project and is read-only.</span>
+                  Converted to Project #{savedLead?.project_id}. Read-only for non-admin accounts.
                 </div>
               )}
 
-              <fieldset disabled={busy || locked} className="grid min-w-0 gap-5 sm:grid-cols-2">
-                {step === 1 ? (
-                  <>
-                    {level === "admin" && (
-                      <label className={`${labelCls} sm:col-span-2`}>
-                        Company
-                        <select
-                          className={inputCls}
-                          value={editing.company_id ?? ""}
-                          disabled={!!saved?.project_id}
-                          onChange={(e) =>
-                            set({ company_id: Number(e.target.value), assigned_to: null })
-                          }
-                        >
-                          <option value="">Select company</option>
-                          {companies.map((c: any) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <div className="sm:col-span-2">
-                      {field("Lead title", "title", "text", "e.g., Commercial fit-out enquiry")}
-                    </div>
-                    {field("Contact name", "contact_name", "text", "Full name")}
-                    {field("Expected value (₹)", "expected_value", "number", "0")}
-                    {field("Phone", "phone", "tel", "+91")}
-                    {field("Email", "email", "email", "name@company.com")}
-                  </>
-                ) : (
-                  <>
-                    <label className={labelCls}>
-                      Stage
+              {!isNew && editing.status === "agreement_pending" && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-[#eff5ff] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-[#142352]">Client Agreement Ready</p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Generate an OTP verification agreement for this client.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenerateOtpAgreement()}
+                    className={btnPrimary}
+                  >
+                    <FileSignature size={15} /> Generate OTP Agreement
+                  </button>
+                </div>
+              )}
+
+              <fieldset disabled={busy || locked} className="grid gap-4 sm:grid-cols-2">
+                <label className={labelCls}>
+                  Client Name *
+                  <input
+                    className={inputCls}
+                    placeholder="Full name"
+                    value={editing.contact_name ?? ""}
+                    onChange={(e) => patchEditing({ contact_name: e.target.value })}
+                  />
+                </label>
+
+                <label className={labelCls}>
+                  Phone Number *
+                  <input
+                    className={inputCls}
+                    type="tel"
+                    placeholder="+91 98765 43210"
+                    value={editing.phone ?? ""}
+                    onChange={(e) => patchEditing({ phone: e.target.value })}
+                  />
+                </label>
+
+                <label className={labelCls}>
+                  Location
+                  <input
+                    className={inputCls}
+                    placeholder="City or area"
+                    value={editing.location ?? ""}
+                    onChange={(e) => patchEditing({ location: e.target.value })}
+                  />
+                </label>
+
+                <label className={labelCls}>
+                  Company *
+                  <select
+                    className={inputCls}
+                    value={editing.company_id ?? ""}
+                    disabled={level !== "admin" && Boolean(scope)}
+                    onChange={(e) =>
+                      patchEditing({ company_id: Number(e.target.value), assigned_to: null })
+                    }
+                  >
+                    <option value="">Select company</option>
+                    {companies.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={labelCls}>
+                  Source
+                  <select
+                    className={inputCls}
+                    value={editing.source ?? "manual"}
+                    onChange={(e) => patchEditing({ source: e.target.value })}
+                  >
+                    {SOURCES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={labelCls}>
+                  Estimated Value (₹)
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min={0}
+                    value={editing.expected_value ?? 0}
+                    onChange={(e) =>
+                      patchEditing({
+                        expected_value: e.target.value === "" ? 0 : Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+              </fieldset>
+
+              {!isNew && (
+                <fieldset
+                  disabled={busy || locked}
+                  className="grid gap-4 rounded-2xl border border-slate-200/80 bg-[#f8fafc] p-4 sm:grid-cols-2"
+                >
+                  <label className={labelCls}>
+                    Pipeline Stage
+                    <select
+                      className={inputCls}
+                      value={editing.status ?? "new_lead"}
+                      disabled={!!savedLead?.project_id}
+                      onChange={(e) => patchEditing({ status: e.target.value })}
+                    >
+                      {ALL_STAGES.map((s) => (
+                        <option key={s} value={s}>
+                          {STAGE_META[s].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className={labelCls}>
+                    Next Follow-up Date
+                    <input
+                      className={inputCls}
+                      type="date"
+                      value={editing.follow_up_date ?? ""}
+                      onChange={(e) => patchEditing({ follow_up_date: e.target.value })}
+                    />
+                  </label>
+
+                  {level !== "employee" && (
+                    <label className={`${labelCls} sm:col-span-2`}>
+                      Assigned Owner
                       <select
                         className={inputCls}
-                        value={editing.status}
-                        disabled={!!saved?.project_id}
-                        onChange={(e) => set({ status: e.target.value })}
+                        value={editing.assigned_to ?? ""}
+                        onChange={(e) =>
+                          patchEditing({
+                            assigned_to: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
                       >
-                        {STATUSES.filter((s) => s !== "Won" || editing.status === "Won").map(
-                          (s) => (
-                            <option key={s} value={s}>
-                              {LABEL[s]}
-                            </option>
-                          )
-                        )}
-                      </select>
-                    </label>
-                    {field("Follow-up date", "follow_up_date", "date")}
-                    <label className={labelCls}>
-                      Source
-                      <select
-                        className={inputCls}
-                        value={editing.source ?? ""}
-                        onChange={(e) => set({ source: e.target.value })}
-                      >
-                        {SOURCES.map((s) => (
-                          <option key={s}>{s}</option>
+                        <option value="">Unassigned</option>
+                        {teamForCompany(editing.company_id).map((e: any) => (
+                          <option key={e.id} value={e.id}>
+                            {e.name}
+                          </option>
                         ))}
                       </select>
                     </label>
-                    {level !== "employee" && (
-                      <label className={labelCls}>
-                        Assign to
-                        <select
-                          className={inputCls}
-                          value={editing.assigned_to ?? ""}
-                          onChange={(e) => set({ assigned_to: Number(e.target.value) || null })}
-                        >
-                          <option value="">Unassigned</option>
-                          {team(editing.company_id).map((e: any) => (
-                            <option key={e.id} value={e.id}>
-                              {e.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <label className={`${labelCls} sm:col-span-2`}>
-                      Notes
-                      <textarea
-                        ref={grow}
-                        rows={4}
-                        placeholder="Key requirements, next steps, or call summary..."
-                        className={`${inputCls} resize-none overflow-hidden`}
-                        value={editing.notes ?? ""}
-                        onChange={(e) => {
-                          set({ notes: e.target.value });
-                          grow(e.target);
-                        }}
+                  )}
+
+                  {editing.status === "on_hold" && (
+                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3`}>
+                      <span className="text-amber-900">
+                        Re-open Date * (SLA pauses and lead returns to Negotiation on this date)
+                      </span>
+                      <input
+                        className={inputCls}
+                        type="date"
+                        min={todayISO()}
+                        value={editing.reopen_date ?? ""}
+                        onChange={(e) => patchEditing({ reopen_date: e.target.value })}
                       />
                     </label>
-                  </>
-                )}
+                  )}
+
+                  {editing.status === "lost" && (
+                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3`}>
+                      <span className="text-rose-900">Loss Reason *</span>
+                      <input
+                        className={inputCls}
+                        placeholder="Budget mismatch, delayed timeline, competitor..."
+                        value={editing.loss_reason ?? ""}
+                        onChange={(e) => patchEditing({ loss_reason: e.target.value })}
+                      />
+                    </label>
+                  )}
+                </fieldset>
+              )}
+
+              <fieldset disabled={busy || locked}>
+                <label className={labelCls}>
+                  Notes
+                  <textarea
+                    rows={4}
+                    placeholder="Enquiry details, requirements, or call summary..."
+                    className={inputCls}
+                    value={editing.notes ?? ""}
+                    onChange={(e) => patchEditing({ notes: e.target.value })}
+                  />
+                </label>
               </fieldset>
+
+              {childLeads.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-[#f8fafc] p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Linked Sub-Leads ({childLeads.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {childLeads.map((child) => (
+                      <button
+                        key={child.id}
+                        type="button"
+                        onClick={() => openDrawer(child)}
+                        className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-blue-300"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#0f172a]">
+                            {companyNameOf(child.company_id) || `Lead #${child.id}`}
+                          </p>
+                          <p className="text-slate-500">{child.contact_name || child.title}</p>
+                        </div>
+                        <StagePill status={child.status} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Drawer Footer */}
-            <footer className="shrink-0 border-t border-slate-200 bg-slate-50/80 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <footer className="shrink-0 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
               {formError && (
-                <p role="alert" className="mb-3 text-xs font-medium text-rose-700">
+                <p
+                  role="alert"
+                  className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+                >
+                  <AlertCircle size={14} className="shrink-0" />
                   {formError}
                 </p>
               )}
 
-              {confirm ? (
-                <div className="space-y-3">
-                  <p className="text-xs font-medium text-slate-700">
-                    {confirm === "delete"
-                      ? "Delete this lead permanently? This action cannot be undone."
-                      : "Create a project from the saved lead? Unsaved edits will not be included."}
+              {confirmDelete ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs font-semibold text-rose-700">
+                    Delete this lead permanently?
                   </p>
-                  <div className="flex justify-end gap-2">
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       className={btnSecondary}
                       disabled={busy}
-                      onClick={() => setConfirm(null)}
+                      onClick={() => setConfirmDelete(false)}
                     >
-                      Keep lead
+                      Cancel
                     </button>
                     <button
                       type="button"
-                      className={confirm === "delete" ? btnDanger : btnPrimary}
+                      className={btnDanger}
                       disabled={busy}
-                      onClick={() =>
-                        void run(() =>
-                          confirm === "delete"
-                            ? supabase.from("leads").delete().eq("id", editing.id!).select()
-                            : supabase.rpc("convert_lead", { p_id: editing.id })
-                        )
-                      }
+                      onClick={() => void handleDeleteLead()}
                     >
-                      {busy
-                        ? "Working…"
-                        : confirm === "delete"
-                        ? "Delete lead"
-                        : "Convert lead"}
+                      {busy ? "Deleting..." : "Confirm Delete"}
                     </button>
                   </div>
                 </div>
@@ -1007,39 +1725,40 @@ export default function LeadsPage() {
                       type="button"
                       className={`${btnDanger} mr-auto`}
                       disabled={busy}
-                      onClick={() => setConfirm("delete")}
+                      onClick={() => setConfirmDelete(true)}
                     >
                       Delete
                     </button>
                   )}
-                  {!isNew && level !== "employee" && !saved?.project_id && (
+
+                  {!isNew && level !== "employee" && savedLead && !savedLead.project_id && (
                     <button
                       type="button"
                       className={btnSecondary}
                       disabled={busy}
-                      onClick={() => setConfirm("convert")}
+                      onClick={() => {
+                        const snapshot = {
+                          contact_name: editing.contact_name?.trim() || savedLead.contact_name,
+                          title: editing.title?.trim() || savedLead.title,
+                          notes: editing.notes ?? savedLead.notes,
+                          expected_value:
+                            Number(editing.expected_value ?? savedLead.expected_value) || 0,
+                        };
+                        closeDrawer();
+                        openConvertModal(savedLead, snapshot);
+                      }}
                     >
-                      Convert to project
+                      <FolderPlus size={15} /> Convert to Project
                     </button>
                   )}
-                  {isNew && step === 1 && (
+
+                  {!locked && (
                     <button
-                      key="next"
-                      type="button"
-                      className={btnPrimary}
-                      onClick={() => setStep(2)}
-                    >
-                      Next: Follow-up <ArrowRight size={15} />
-                    </button>
-                  )}
-                  {!locked && !(isNew && step === 1) && (
-                    <button
-                      key="save"
                       type="submit"
                       className={btnPrimary}
-                      disabled={busy}
+                      disabled={busy || !hasLeadChanges}
                     >
-                      {busy ? "Saving…" : "Save lead"}
+                      {busy ? "Saving..." : isNew ? "Save Lead" : "Save Changes"}
                     </button>
                   )}
                 </div>
@@ -1047,6 +1766,238 @@ export default function LeadsPage() {
             </footer>
           </form>
         </dialog>
+      )}
+
+      {convertModalLead && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Convert Lead to Project"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => !busy && setConvertModalLead(null)}
+        >
+          <form
+            onSubmit={handleConvertSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#0f172a]">Convert to Project</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Enter full project scope, contract value, advance received, and dates.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setConvertModalLead(null)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {convertError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+              >
+                {convertError}
+              </p>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={`${labelCls} sm:col-span-2`}>
+                Project Name *
+                <input
+                  required
+                  className={inputCls}
+                  value={convertForm.name}
+                  onChange={(e) => setConvertForm({ ...convertForm, name: e.target.value })}
+                />
+              </label>
+
+              <label className={labelCls}>
+                Total Contract Value (₹) *
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  className={inputCls}
+                  value={convertForm.total_value}
+                  onChange={(e) =>
+                    setConvertForm({
+                      ...convertForm,
+                      total_value: e.target.value === "" ? 0 : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <label className={labelCls}>
+                Advance Received (₹)
+                <input
+                  type="number"
+                  min={0}
+                  className={inputCls}
+                  value={convertForm.advance_paid}
+                  onChange={(e) =>
+                    setConvertForm({
+                      ...convertForm,
+                      advance_paid: e.target.value === "" ? 0 : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <label className={labelCls}>
+                Start Date
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={convertForm.start_date}
+                  onChange={(e) => setConvertForm({ ...convertForm, start_date: e.target.value })}
+                />
+              </label>
+
+              <label className={labelCls}>
+                End / Due Date
+                <input
+                  type="date"
+                  className={inputCls}
+                  value={convertForm.due_date}
+                  onChange={(e) => setConvertForm({ ...convertForm, due_date: e.target.value })}
+                />
+              </label>
+
+              <label className={`${labelCls} sm:col-span-2`}>
+                Project Scope
+                <textarea
+                  rows={4}
+                  className={inputCls}
+                  placeholder="Deliverables, specifications, or schedule details..."
+                  value={convertForm.description}
+                  onChange={(e) =>
+                    setConvertForm({ ...convertForm, description: e.target.value })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                className={btnSecondary}
+                disabled={busy}
+                onClick={() => setConvertModalLead(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !convertForm.name.trim()}
+                className={btnPrimary}
+              >
+                {busy ? "Creating Project..." : "Create Project"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {handoffModalLead && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cross-Company Handoff"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => !busy && setHandoffModalLead(null)}
+        >
+          <form
+            onSubmit={handleHandoffSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#0f172a]">Cross-Company Handoff</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Create a linked support lead for{" "}
+                  <strong className="text-slate-800">
+                    {handoffModalLead.contact_name || handoffModalLead.title}
+                  </strong>
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setHandoffModalLead(null)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {handoffError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+              >
+                {handoffError}
+              </p>
+            )}
+
+            <label className={labelCls}>
+              Target Division *
+              <select
+                required
+                className={inputCls}
+                value={handoffTargetCompany}
+                onChange={(e) => setHandoffTargetCompany(e.target.value)}
+              >
+                <option value="">Select company</option>
+                {companies
+                  .filter((c: any) => Number(c.id) !== Number(handoffModalLead.company_id))
+                  .map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label className={labelCls}>
+              Brief / Requirements
+              <textarea
+                rows={3}
+                className={inputCls}
+                placeholder="Describe the support required from the target division..."
+                value={handoffNotes}
+                onChange={(e) => setHandoffNotes(e.target.value)}
+              />
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                className={btnSecondary}
+                disabled={busy}
+                onClick={() => setHandoffModalLead(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !handoffTargetCompany}
+                className={btnPrimary}
+              >
+                {busy ? "Creating..." : "Create Sub-Lead"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </section>
   );

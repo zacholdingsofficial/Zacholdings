@@ -31,6 +31,32 @@ const RESOURCE_TYPES = [
   { id: 'website', label: 'Website / Link', icon: Globe, color: 'text-blue-600', bg: 'bg-blue-50 border-blue-200' },
 ];
 
+const normalizeTaskStatus = (
+  rawStatus: any,
+  isCompleted: boolean
+): 'todo' | 'in_progress' | 'pending_review' | 'approved' => {
+  if (
+    rawStatus === 'todo' ||
+    rawStatus === 'in_progress' ||
+    rawStatus === 'pending_review' ||
+    rawStatus === 'approved'
+  ) {
+    return rawStatus;
+  }
+  const normalized = String(rawStatus || '').trim().toLowerCase();
+  if (normalized === 'in progress' || normalized === 'in_progress') return 'in_progress';
+  if (normalized === 'pending review' || normalized === 'pending_review') return 'pending_review';
+  if (
+    normalized === 'approved' ||
+    normalized === 'completed' ||
+    normalized === 'done' ||
+    isCompleted
+  ) {
+    return 'approved';
+  }
+  return 'todo';
+};
+
 const sortTasksConsistent = (taskList: any[]) =>
   [...taskList].sort((a: any, b: any) => {
     if (a.id && b.id) return a.id - b.id;
@@ -303,7 +329,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
     }
     const loadedFormData = {
       name: project.name || "", description: project.description || "", priority: project.priority || "Medium", status: project.status || "Planning",
-      expected_amount: project.expected_amount || 0, approval_date: project.approval_date || today, due_date: project.due_date || "",
+      expected_amount: project.expected_amount || project.total_value || 0, approval_date: project.approval_date || today, due_date: project.due_date || "",
       company_id: project.company_id?.toString() || "", customer_id: project.customer_id?.toString() || "",
       internal_company_id: project.internal_company_id?.toString() || "", resource_links: mappedLinks,
       assignee_ids: Array.isArray(project.assignee_ids) ? project.assignee_ids : [], milestones: safeMilestones
@@ -349,22 +375,30 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
     if (customerType === 'new' && !newCustomer.name.trim()) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "New Client Name is mandatory.", type: "error" }); }
     if (customerType === 'in_house' && !formData.internal_company_id) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "Internal Target is mandatory.", type: "error" }); }
 
-    let finalCustomerId: number | null = formData.customer_id ? parseInt(formData.customer_id) : null;
+    const parsedCompanyId = parseInt(formData.company_id, 10);
+    let finalCustomerId: number | null = formData.customer_id ? parseInt(formData.customer_id, 10) : null;
     let finalInternalId: number | null = null;
     isSavingRef.current = true;
     setIsSaving(true);
     try {
       if (customerType === 'new') {
-        const { data: cData, error: cError } = await supabase.from('customers').insert([{ company_id: parseInt(formData.company_id), name: newCustomer.name, phone: newCustomer.phone }]).select().single();
+        const { data: cData, error: cError } = await supabase.from('customers').insert([{ company_id: parsedCompanyId, name: newCustomer.name, phone: newCustomer.phone }]).select().single();
         if (cError) throw cError;
         finalCustomerId = cData.id;
       } else if (customerType === 'in_house') {
-        finalCustomerId = null; finalInternalId = formData.internal_company_id ? parseInt(formData.internal_company_id) : null;
+        finalCustomerId = null; finalInternalId = formData.internal_company_id ? parseInt(formData.internal_company_id, 10) : null;
       }
       const payload = {
-        ...formData, company_id: parseInt(formData.company_id), customer_id: finalCustomerId, internal_company_id: finalInternalId,
-        approval_date: formData.approval_date || null, due_date: formData.due_date || null, drive_folder_url: null,
-        resource_links: formData.resource_links, milestones: formData.milestones
+        ...formData,
+        company_id: parsedCompanyId,
+        customer_id: finalCustomerId,
+        internal_company_id: finalInternalId,
+        total_value: Number(formData.expected_amount) || 0,
+        approval_date: formData.approval_date || null,
+        due_date: formData.due_date || null,
+        drive_folder_url: null,
+        resource_links: formData.resource_links,
+        milestones: formData.milestones
       };
 
       let savedProjectId = selectedProject?.id;
@@ -377,32 +411,83 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         if (error) throw new Error(error.message);
       }
 
-      const originalTasks = selectedProject ? useDataStore.getState().tasks.filter((t: any) => t.project_id?.toString() === selectedProject.id?.toString()) : [];
-      const tasksToInsert = pendingTasks.filter(t => !t.id).map(t => ({
-        project_id: savedProjectId,
-        title: t.title,
-        assignee_id: t.assignee_id ? Number(t.assignee_id) : null,
-        is_completed: !!t.is_completed,
-        deadline: t.deadline || null,
-        status: t.status || 'To Do'
-      }));
+      const originalTasks = selectedProject
+        ? useDataStore.getState().tasks.filter((t: any) => t.project_id?.toString() === selectedProject.id?.toString())
+        : [];
+
+      const tasksToInsert = pendingTasks.filter(t => !t.id).map(t => {
+        const normalizedStatus = normalizeTaskStatus(t.status, !!t.is_completed);
+        return {
+          project_id: savedProjectId,
+          company_id: parsedCompanyId,
+          bucket: 'operations',
+          title: t.title,
+          assignee_id: t.assignee_id ? Number(t.assignee_id) : null,
+          created_by: employeeId || null,
+          is_completed: normalizedStatus === 'approved',
+          deadline: t.deadline || null,
+          status: normalizedStatus
+        };
+      });
+
       const tasksToUpdate = pendingTasks.filter(st => {
         if (!st.id) return false;
         const ot = originalTasks.find((o: any) => o.id === st.id);
         if (!ot) return false;
-        return st.title !== ot.title || Number(st.assignee_id || 0) !== Number(ot.assignee_id || 0) || (st.deadline || null) !== (ot.deadline || null) || !!st.is_completed !== !!ot.is_completed || st.status !== ot.status;
+        const nextStatus = normalizeTaskStatus(st.status, !!st.is_completed);
+        const origStatus = normalizeTaskStatus(ot.status, !!ot.is_completed);
+        return (
+          st.title !== ot.title ||
+          Number(st.assignee_id || 0) !== Number(ot.assignee_id || 0) ||
+          (st.deadline || null) !== (ot.deadline || null) ||
+          !!st.is_completed !== !!ot.is_completed ||
+          nextStatus !== origStatus
+        );
       });
-      const tasksToDelete = originalTasks.filter((ot: any) => !pendingTasks.some(st => st.id === ot.id)).map((t: any) => t.id);
 
-      if (tasksToInsert.length > 0) { const { error } = await supabase.from('project_tasks').insert(tasksToInsert); if (error) throw new Error(`Failed to insert tasks: ${error.message}`); }
-      if (tasksToDelete.length > 0) { const { error } = await supabase.from('project_tasks').delete().in('id', tasksToDelete); if (error) throw new Error(`Failed to delete tasks: ${error.message}`); }
+      const tasksToDelete = originalTasks
+        .filter((ot: any) => !pendingTasks.some(st => st.id === ot.id))
+        .map((t: any) => t.id);
+
+      if (tasksToInsert.length > 0) {
+        const { data: insertedTasks, error } = await supabase
+          .from('project_tasks')
+          .insert(tasksToInsert)
+          .select('id, title, assignee_id, deadline');
+        if (error) throw new Error(`Failed to insert tasks: ${error.message}`);
+
+        const assignmentNotifications = (insertedTasks || [])
+          .filter((t: any) => t.assignee_id)
+          .map((t: any) => ({
+            employee_id: Number(t.assignee_id),
+            company_id: parsedCompanyId,
+            type: 'task_assigned',
+            title: 'New Operations Task Assigned',
+            message: `"${t.title}"${t.deadline ? ` · Due ${t.deadline}` : ''}`,
+            entity_type: 'task',
+            entity_id: t.id,
+          }));
+
+        if (assignmentNotifications.length > 0) {
+          await supabase.from('notifications').insert(assignmentNotifications);
+        }
+      }
+
+      if (tasksToDelete.length > 0) {
+        const { error } = await supabase.from('project_tasks').delete().in('id', tasksToDelete);
+        if (error) throw new Error(`Failed to delete tasks: ${error.message}`);
+      }
+
       for (const tu of tasksToUpdate) {
+        const normalizedStatus = normalizeTaskStatus(tu.status, !!tu.is_completed);
         const { error } = await supabase.from('project_tasks').update({
+          company_id: parsedCompanyId,
+          bucket: tu.bucket || 'operations',
           title: tu.title,
           assignee_id: tu.assignee_id ? Number(tu.assignee_id) : null,
-          is_completed: !!tu.is_completed,
+          is_completed: normalizedStatus === 'approved',
           deadline: tu.deadline || null,
-          status: tu.status
+          status: normalizedStatus
         }).eq('id', tu.id);
         if (error) throw new Error(`Failed to update task: ${error.message}`);
       }
@@ -657,6 +742,10 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         title: newTaskTitle.trim(),
         assignee_id: Number(newTaskAssignee),
         is_completed: false,
+        status: 'todo',
+        bucket: 'operations',
+        company_id: formData.company_id ? parseInt(formData.company_id, 10) : null,
+        created_by: employeeId || null,
         deadline: newTaskDeadline || null
       }
     ]);
@@ -684,7 +773,11 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
 
   const handleAdminToggleTask = (task: any, index?: number) => {
     if (isUserView && !isImpersonating) return;
-    setPendingTasks(prev => prev.map(t => (t.id ? t.id === task.id : t.tempId === task.tempId) ? { ...t, is_completed: !t.is_completed } : t));
+    setPendingTasks(prev => prev.map(t => (t.id ? t.id === task.id : t.tempId === task.tempId) ? {
+      ...t,
+      is_completed: !t.is_completed,
+      status: !t.is_completed ? 'approved' : 'todo'
+    } : t));
   };
 
   const handleEmployeeUploadComplete = async () => {
@@ -693,10 +786,25 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
 
     setIsSaving(true);
     try {
+      const proofLink =
+        selectedProject?.drive_folder_url ||
+        formData.resource_links?.[0]?.url ||
+        null;
+
       if (taskToUpload.id !== 'general') {
-        const { error: taskError } = await supabase.from('project_tasks').update({ is_completed: true }).eq('id', taskToUpload.id);
+        const { error: taskError } = await supabase
+          .from('project_tasks')
+          .update({
+            status: 'pending_review',
+            is_completed: false,
+            proof_note: uploadNote.trim(),
+            proof_link: proofLink,
+            revision_note: null,
+          })
+          .eq('id', taskToUpload.id);
         if (taskError) throw new Error(taskError.message);
       }
+
       const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === employeeId?.toString());
       const newEntry = { id: crypto.randomUUID(), type: 'upload', task_title: taskToUpload.title, text: uploadNote.trim(), timestamp: new Date().toISOString() };
       const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
@@ -710,7 +818,16 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         if (reportError) throw new Error(reportError.message);
       }
 
-      if (taskToUpload.id !== 'general') setPendingTasks(prev => prev.map(t => t.id === taskToUpload.id ? { ...t, is_completed: true } : t));
+      if (taskToUpload.id !== 'general') {
+        setPendingTasks(prev => prev.map(t => t.id === taskToUpload.id ? {
+          ...t,
+          status: 'pending_review',
+          is_completed: false,
+          proof_note: uploadNote.trim(),
+          proof_link: proofLink,
+        } : t));
+      }
+
       await fetchAllData(); setIsUploadModalOpen(false); setTaskToUpload(null); setUploadNote("");
     } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
   };
@@ -1118,13 +1235,9 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
             setEditTaskForm={setEditTaskForm}
             handleSaveTaskEdit={handleSaveTaskEdit}
             isSaving={isSaving}
-            handleAdminToggleTask={handleAdminToggleTask}
-            setTaskRedirectPrompt={setTaskRedirectPrompt}
-            getDueDateStatus={getDueDateStatus}
-            setTaskToUpload={setTaskToUpload}
-            setIsUploadModalOpen={setIsUploadModalOpen}
             handleDeleteTask={handleDeleteTask}
             setPendingTasks={setPendingTasks}
+            getDueDateStatus={getDueDateStatus}
           />
         )}
 
@@ -1358,8 +1471,8 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
                       <div className="flex-1">
                         <p className="text-sm font-semibold text-slate-900">Upload to Secure Workspace</p>
                         <p className="text-sm text-slate-500 mt-1 leading-relaxed">Click below to open the secure project drive. Drag and drop your files into the folder.</p>
-                        <a href={selectedProject?.drive_folder_url || "#"} target="_blank" rel="noopener noreferrer" className={`mt-4 w-full flex items-center justify-center gap-2 h-10 rounded-md text-sm font-semibold transition-all ${selectedProject?.drive_folder_url ? 'bg-white text-blue-600 hover:bg-blue-50 border border-blue-200 shadow-sm' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'}`}>
-                          {selectedProject?.drive_folder_url ? <><ExternalLink className="h-4 w-4" /> Open Project Drive</> : "No Drive Link Provided"}
+                        <a href={selectedProject?.drive_folder_url || formData.resource_links?.[0]?.url || "#"} target="_blank" rel="noopener noreferrer" className={`mt-4 w-full flex items-center justify-center gap-2 h-10 rounded-md text-sm font-semibold transition-all ${(selectedProject?.drive_folder_url || formData.resource_links?.length > 0) ? 'bg-white text-blue-600 hover:bg-blue-50 border border-blue-200 shadow-sm' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'}`}>
+                          {(selectedProject?.drive_folder_url || formData.resource_links?.length > 0) ? <><ExternalLink className="h-4 w-4" /> Open Project Drive</> : "No Drive Link Provided"}
                         </a>
                       </div>
                     </div>
@@ -1379,7 +1492,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
                     </div>
                   </div>
                   <button type="button" onClick={handleEmployeeUploadComplete} disabled={isSaving || (!selectedProject?.drive_folder_url && formData.resource_links.length === 0)} className="w-full h-10 bg-blue-600 text-white hover:bg-blue-700 rounded-md text-sm font-semibold transition-all flex items-center justify-center disabled:opacity-50 shadow-sm">
-                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : taskToUpload.is_completed ? "Update Log & Confirm" : "Mark Task as Completed"}
+                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : taskToUpload.id === 'general' ? "Log Document Upload" : "Submit for Review"}
                   </button>
                 </div>
               </motion.div>

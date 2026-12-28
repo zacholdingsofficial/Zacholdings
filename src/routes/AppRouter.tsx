@@ -17,9 +17,10 @@ import InvoicesPage from "../pages/invoices/InvoicesPage";
 import AgreementsPage from "../pages/agreements/AgreementsPage";
 import SettingsPage from "../pages/settings/SettingsPage";
 import PipelinePage from "../pages/pipeline/PipelinePage";
+import TaskManagerPage from "../pages/tasks/TaskManagerPage";
 
 export default function AppRouter() {
-  const fetchAllData = useDataStore(state => state.fetchAllData);
+  const fetchAllData = useDataStore((state) => state.fetchAllData);
   const { checkSession, user } = useAuthStore();
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export default function AppRouter() {
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/pipeline" element={<PipelinePage />} />
+            <Route path="/tasks" element={<TaskManagerPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/projects/:id" element={<ProjectDetailsPage />} />
             <Route path="/employees" element={<EmployeesPage />} />
