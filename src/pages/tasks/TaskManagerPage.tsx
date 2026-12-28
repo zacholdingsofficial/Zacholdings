@@ -80,17 +80,20 @@ const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
 const inputCls =
   "w-full min-w-0 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 transition sm:text-sm focus:border-[#1f2f7a] focus:outline-none focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
 const selectPillCls =
-  "min-h-[40px] rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
+  "min-h-[42px] sm:min-h-[40px] rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
 const btnPrimary =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
 const btnSecondary =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
 const btnDanger =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
 const btnCompactSecondary =
-  "inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
+  "inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
 const btnCompactPrimary =
-  "inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f2f7a] px-4 text-xs font-semibold text-white shadow-sm shadow-blue-950/15 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
+  "inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#1f2f7a] px-4 text-xs font-semibold text-white shadow-sm shadow-blue-950/15 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
+
+const hideScrollbar =
+  "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 const buildTaskSnapshot = (form: TaskFormState) =>
   JSON.stringify({
@@ -306,7 +309,7 @@ function AssigneeSearchDropdown({
   const triggerBase =
     variant === "field"
       ? "flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-base sm:text-sm transition focus-visible:outline-none focus-visible:border-[#1f2f7a] focus-visible:ring-4 focus-visible:ring-blue-900/10"
-      : `flex w-full min-h-[40px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold transition focus-visible:outline-none focus-visible:border-[#1f2f7a] ${
+      : `flex w-full min-h-[42px] sm:min-h-[40px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold transition focus-visible:outline-none focus-visible:border-[#1f2f7a] ${
           hasSelection
             ? "border-[#1f2f7a]/40 bg-[#eff5ff] text-[#142352]"
             : "border-slate-200/80 bg-[#f8fafc] text-slate-700 hover:bg-slate-100/80"
@@ -342,7 +345,7 @@ function AssigneeSearchDropdown({
           aria-label="Clear assignee"
           title="Clear assignee"
           onClick={() => handleSelect("")}
-          className="absolute right-7 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
+          className="absolute right-7 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-900"
         >
           <X size={13} />
         </button>
@@ -379,7 +382,7 @@ function AssigneeSearchDropdown({
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               placeholder="Search name, role, or company..."
-              className="min-h-[38px] w-full rounded-xl border border-slate-200 bg-[#f8fafc] pl-9 pr-8 text-base text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1f2f7a] focus:bg-white sm:text-xs"
+              className="min-h-[40px] sm:min-h-[38px] w-full rounded-xl border border-slate-200 bg-[#f8fafc] pl-9 pr-8 text-base text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1f2f7a] focus:bg-white sm:text-xs"
             />
             {term && (
               <button
@@ -400,7 +403,7 @@ function AssigneeSearchDropdown({
                 role="option"
                 aria-selected={value === ""}
                 onClick={() => handleSelect("")}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition ${
+                className={`flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition ${
                   value === ""
                     ? "bg-[#eff5ff] font-bold text-[#142352]"
                     : "font-medium text-slate-700 hover:bg-[#f8fafc]"
@@ -417,7 +420,7 @@ function AssigneeSearchDropdown({
                 role="option"
                 aria-selected={allowAll ? value === "none" : value === ""}
                 onClick={() => handleSelect(allowAll ? "none" : "")}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition ${
+                className={`flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition ${
                   (allowAll ? value === "none" : value === "")
                     ? "bg-[#eff5ff] font-bold text-[#142352]"
                     : "font-medium text-slate-700 hover:bg-[#f8fafc]"
@@ -454,7 +457,7 @@ function AssigneeSearchDropdown({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(String(emp.id))}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
                       isSelected
                         ? "bg-[#eff5ff] text-[#142352]"
                         : "text-[#0f172a] hover:bg-[#f8fafc]"
@@ -490,8 +493,7 @@ function AssigneeSearchDropdown({
 /* ================================================================== */
 
 export default function TaskManagerPage() {
-  const { user, role, companyId, activeWorkspace, employeeId } =
-    useAuthStore();
+  const { user, role, companyId, activeWorkspace, employeeId } = useAuthStore();
   const { tasks, projects, employees, companies, fetchAllData } =
     useDataStore();
 
@@ -515,14 +517,14 @@ export default function TaskManagerPage() {
     ? Number(companyId)
     : null;
 
-  // Parent Company 'head' rolls down into child sub-brands;
-  // ops_manager and staff remain isolated to their assigned company.
   const scopeCompanyIds = useMemo<number[]>(() => {
     if (isGlobalAdmin) {
       return (companies || []).map((c: any) => Number(c.id));
     }
     if (scopeRootId == null) return [];
-    return isHead ? getSubtreeCompanyIds(companies || [], scopeRootId) : [scopeRootId];
+    return isHead
+      ? getSubtreeCompanyIds(companies || [], scopeRootId)
+      : [scopeRootId];
   }, [isGlobalAdmin, companies, scopeRootId, isHead]);
 
   const filterableCompanies = useMemo(() => {
@@ -819,7 +821,6 @@ export default function TaskManagerPage() {
     return base;
   }, [isAdmin, companies, scopeCompanyIds, taskForm.company_id]);
 
-  // Modal assignee list: active staff only (keep current assignee visible when editing)
   const modalEmployeesList = useMemo(() => {
     const scoped = taskForm.company_id
       ? (employees || []).filter((e: any) =>
@@ -1069,7 +1070,8 @@ export default function TaskManagerPage() {
 
     if (
       !isAdmin &&
-      (finalCompanyId == null || !scopeCompanyIds.includes(Number(finalCompanyId)))
+      (finalCompanyId == null ||
+        !scopeCompanyIds.includes(Number(finalCompanyId)))
     ) {
       return setModalError("Select an authorized company for this task.");
     }
@@ -1077,7 +1079,9 @@ export default function TaskManagerPage() {
     setBusy(true);
     try {
       const recurrence: RecurrenceRule =
-        taskForm.bucket === "administration" ? taskForm.recurrence_rule : "none";
+        taskForm.bucket === "administration"
+          ? taskForm.recurrence_rule
+          : "none";
       const nextRecDate = computeNextRecurrence(
         taskForm.deadline || today,
         recurrence
@@ -1201,8 +1205,6 @@ export default function TaskManagerPage() {
 
     setBusy(true);
     try {
-      // Do NOT include revision_note here: guard_project_task blocks staff from modifying it.
-      // Reviewers clear revision_note automatically upon approval.
       const { error } = await supabase
         .from("project_tasks")
         .update({
@@ -1214,7 +1216,9 @@ export default function TaskManagerPage() {
         .eq("id", proofTask.id);
       if (error) throw error;
 
-      const proj = proofTask.project_id ? getProject(proofTask.project_id) : null;
+      const proj = proofTask.project_id
+        ? getProject(proofTask.project_id)
+        : null;
       await notifyReviewers(
         proofTask,
         proofTask.company_id || proj?.company_id || null
@@ -1328,7 +1332,7 @@ export default function TaskManagerPage() {
 
   if (isMarketing) {
     return (
-      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto my-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:my-20 sm:p-8">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
           <Lock className="h-5 w-5" />
         </div>
@@ -1359,23 +1363,24 @@ export default function TaskManagerPage() {
     (isGlobalAdmin || scopeCompanyIds.length > 1) && !companyFilter;
 
   return (
-    <section className="mx-auto w-full max-w-[1400px] space-y-6 pb-8 text-[#0f172a]">
+    <section className="mx-auto w-full max-w-[1400px] space-y-4 pb-20 text-[#0f172a] sm:space-y-6 sm:pb-8">
       {notice && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#142352] px-4 py-2.5 text-sm font-semibold text-white shadow-lg sm:bottom-6 sm:left-auto sm:right-6 sm:translate-x-0"
+          className="fixed bottom-20 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-[#142352] px-4 py-2.5 text-sm font-semibold text-white shadow-lg sm:bottom-6 sm:left-auto sm:right-6 sm:translate-x-0"
         >
-          <Check size={15} className="text-emerald-400" />
-          <span>{notice}</span>
+          <Check size={15} className="shrink-0 text-emerald-400" />
+          <span className="truncate">{notice}</span>
         </div>
       )}
 
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      {/* Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
+          <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb] sm:text-[11px]">
             {scopeLabel}
           </span>
-          <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-[#0f172a] sm:text-[38px] sm:leading-none">
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0f172a] sm:mt-2.5 sm:text-[38px] sm:leading-none">
             {isStaff ? "My Tasks." : "Tasks."}
           </h1>
         </div>
@@ -1392,8 +1397,9 @@ export default function TaskManagerPage() {
         )}
       </header>
 
+      {/* Bucket Tabs + Quick Stat Filters */}
       <div className="flex flex-col gap-3 border-b border-slate-200 pb-0 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex gap-6 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className={`flex gap-6 overflow-x-auto ${hideScrollbar}`}>
           {[
             {
               id: "administration" as const,
@@ -1417,7 +1423,7 @@ export default function TaskManagerPage() {
                   setStatusFilter("");
                   setOverdueOnly(false);
                 }}
-                className={`relative inline-flex items-center gap-2 whitespace-nowrap pb-3.5 text-sm font-bold transition ${
+                className={`relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap pb-3 text-sm font-bold transition ${
                   active
                     ? "text-[#142352]"
                     : "text-slate-500 hover:text-slate-800"
@@ -1444,7 +1450,9 @@ export default function TaskManagerPage() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 text-xs font-semibold text-slate-500">
+        <div
+          className={`flex items-center gap-2 overflow-x-auto pb-3 text-xs font-semibold text-slate-500 ${hideScrollbar}`}
+        >
           <button
             type="button"
             aria-pressed={statusFilter === "pending_review"}
@@ -1453,7 +1461,7 @@ export default function TaskManagerPage() {
                 prev === "pending_review" ? "" : "pending_review"
               )
             }
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 transition ${
               statusFilter === "pending_review"
                 ? "border-amber-300 bg-amber-50 text-amber-800"
                 : counts.pendingReview > 0
@@ -1469,7 +1477,7 @@ export default function TaskManagerPage() {
             type="button"
             aria-pressed={overdueOnly}
             onClick={() => setOverdueOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+            className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 transition ${
               overdueOnly
                 ? "border-rose-300 bg-rose-50 text-rose-700"
                 : counts.overdue > 0
@@ -1480,43 +1488,86 @@ export default function TaskManagerPage() {
             Overdue <strong className="tabular-nums">{counts.overdue}</strong>
           </button>
 
-          <span className="hidden md:inline">
-            {bucket === "administration" ? "Recurring" : "Approved"}{" "}
-            <strong className="ml-1 tabular-nums text-[#0f172a]">
-              {bucket === "administration" ? counts.recurring : counts.approved}
-            </strong>
-          </span>
+          {bucket === "operations" ? (
+            <button
+              type="button"
+              aria-pressed={statusFilter === "approved"}
+              onClick={() =>
+                setStatusFilter((prev) =>
+                  prev === "approved" ? "" : "approved"
+                )
+              }
+              className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 transition ${
+                statusFilter === "approved"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Approved{" "}
+              <strong className="tabular-nums text-[#0f172a]">
+                {counts.approved}
+              </strong>
+            </button>
+          ) : (
+            <span className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-600">
+              Recurring{" "}
+              <strong className="tabular-nums text-[#0f172a]">
+                {counts.recurring}
+              </strong>
+            </span>
+          )}
         </div>
       </div>
 
+      {/* Search & Filters */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+        <div className="flex items-center gap-2">
           <div className="relative flex min-w-0 flex-1 items-center">
             <Search
               size={16}
-              className="pointer-events-none absolute left-3.5 text-slate-400"
+              className="pointer-events-none absolute left-3 text-slate-400"
               aria-hidden="true"
             />
             <input
               aria-label="Search tasks"
               placeholder={
                 bucket === "administration"
-                  ? "Search by task, category, or assignee..."
-                  : "Search by deliverable, project, or assignee..."
+                  ? "Search task, category, or assignee..."
+                  : "Search deliverable, project, or assignee..."
               }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
+              className="min-h-[42px] w-full rounded-xl bg-transparent pl-9 pr-9 text-base text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
 
           <button
             type="button"
+            aria-expanded={showFiltersMobile}
             onClick={() => setShowFiltersMobile((v) => !v)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 text-sm font-semibold text-slate-700 lg:hidden"
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition lg:hidden ${
+              activeFilterCount > 0
+                ? "border-[#1f2f7a]/35 bg-[#eff5ff] text-[#142352]"
+                : "border-slate-200 bg-[#f8fafc] text-slate-700"
+            }`}
           >
             <SlidersHorizontal size={14} />
-            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+            <span>Filters</span>
+            {activeFilterCount > 0 && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1f2f7a] px-1 text-[10px] font-bold text-white tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
           </button>
 
           <div className="hidden items-center gap-2 lg:flex">
@@ -1633,7 +1684,7 @@ export default function TaskManagerPage() {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 sm:col-span-2"
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 sm:col-span-2"
               >
                 <RotateCcw size={13} /> Clear filters
               </button>
@@ -1661,8 +1712,9 @@ export default function TaskManagerPage() {
         </div>
       )}
 
+      {/* Task List */}
       {filteredTasks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center sm:px-6 sm:py-16">
           <p className="text-base font-bold text-[#0f172a]">
             {bucketTasks.length
               ? "No tasks match these filters"
@@ -1722,6 +1774,12 @@ export default function TaskManagerPage() {
             const isMyTask = Number(task.assignee_id) === Number(employeeId);
             const proofHref = normalizeProofUrl(task.proof_link);
 
+            const hasWorkflowActions =
+              (status === "todo" && (isMyTask || canManageTasks)) ||
+              ((status === "todo" || status === "in_progress") &&
+                (isMyTask || canManageTasks)) ||
+              (status === "pending_review" && canManageTasks);
+
             const waNum = cleanPhoneForWA(assignee?.phone);
             const waText = encodeURIComponent(
               `Hello ${assignee?.name || ""}, reminder regarding task "${
@@ -1742,9 +1800,10 @@ export default function TaskManagerPage() {
                     : "border-slate-200/90 hover:border-slate-300"
                 }`}
               >
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex flex-col gap-3.5 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
+                  {/* Left: Badges, Title, Metadata */}
                   <div className="min-w-0 flex-1 space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${meta.badge}`}
                       >
@@ -1757,61 +1816,67 @@ export default function TaskManagerPage() {
 
                       {task.recurrence_rule &&
                         task.recurrence_rule !== "none" && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#f8fafc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                            <Repeat size={11} aria-hidden="true" />
-                            {
-                              RECURRENCE_LABELS[
-                                task.recurrence_rule as RecurrenceRule
-                              ]
-                            }
-                            {task.next_recurrence_date
-                              ? ` · Next ${formatDate(
-                                  task.next_recurrence_date
-                                )}`
-                              : ""}
+                          <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-slate-200 bg-[#f8fafc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                            <Repeat
+                              size={11}
+                              className="shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">
+                              {
+                                RECURRENCE_LABELS[
+                                  task.recurrence_rule as RecurrenceRule
+                                ]
+                              }
+                              {task.next_recurrence_date
+                                ? ` · Next ${formatDate(
+                                    task.next_recurrence_date
+                                  )}`
+                                : ""}
+                            </span>
                           </span>
                         )}
 
                       {proj && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
-                          <FolderKanban size={11} aria-hidden="true" />
-                          {proj.name}
-                          {proj.is_archived ? " (Archived)" : ""}
+                        <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                          <FolderKanban
+                            size={11}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            {proj.name}
+                            {proj.is_archived ? " (Archived)" : ""}
+                          </span>
                         </span>
                       )}
 
                       {showCompanyBadge && comp && (
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                        <span className="max-w-full truncate rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                           {comp.name}
                         </span>
                       )}
                     </div>
 
                     <div>
-                      <h3
-                        className={`text-[15px] font-bold leading-snug sm:text-base ${
-                          status === "approved"
-                            ? "text-slate-500 line-through"
-                            : "text-[#0f172a]"
-                        }`}
-                      >
+                      <h3 className="break-words text-[15px] font-bold leading-snug text-[#0f172a] sm:text-base">
                         {task.title}
                       </h3>
                       {task.description && (
-                        <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                        <p className="mt-1 break-words text-sm leading-relaxed text-slate-600">
                           {task.description}
                         </p>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-slate-500">
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
                         <User
                           size={13}
-                          className="text-slate-400"
+                          className="shrink-0 text-slate-400"
                           aria-hidden="true"
                         />
-                        <span className="font-semibold text-slate-700">
+                        <span className="truncate font-semibold text-slate-700">
                           {assignee?.name || "Unassigned"}
                           {assignee?.is_active === false ? " (Inactive)" : ""}
                         </span>
@@ -1862,7 +1927,7 @@ export default function TaskManagerPage() {
                           Submitted Proof
                         </p>
                         {task.proof_note && (
-                          <p className="mt-1 text-[13px] leading-relaxed text-slate-700">
+                          <p className="mt-1 break-words text-[13px] leading-relaxed text-slate-700">
                             {task.proof_note}
                           </p>
                         )}
@@ -1871,7 +1936,7 @@ export default function TaskManagerPage() {
                             href={proofHref}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="mt-2 inline-flex items-center gap-1.5 font-semibold text-[#1f2f7a] hover:underline"
+                            className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 font-semibold text-[#1f2f7a] hover:underline"
                           >
                             <ExternalLink size={13} /> Open Proof Link
                           </a>
@@ -1887,106 +1952,113 @@ export default function TaskManagerPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
-                    {status === "todo" && (isMyTask || canManageTasks) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleStartTask(task)}
-                        className={btnCompactSecondary}
-                      >
-                        <Play size={13} /> Start
-                      </button>
-                    )}
+                  {/* Right / Mobile Bottom Action Bar */}
+                  {(hasWorkflowActions || canManageTasks) && (
+                    <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:shrink-0 lg:justify-end lg:border-t-0 lg:pt-0">
+                      {hasWorkflowActions && (
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                          {status === "todo" && (isMyTask || canManageTasks) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleStartTask(task)}
+                              className={`${btnCompactSecondary} flex-1 sm:flex-none`}
+                            >
+                              <Play size={13} /> Start
+                            </button>
+                          )}
 
-                    {(status === "todo" || status === "in_progress") &&
-                      (isMyTask || canManageTasks) && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => openProofModal(task)}
-                          className={btnCompactPrimary}
-                        >
-                          <Send size={13} /> Submit Proof
-                        </button>
+                          {(status === "todo" || status === "in_progress") &&
+                            (isMyTask || canManageTasks) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openProofModal(task)}
+                                className={`${btnCompactPrimary} flex-1 sm:flex-none`}
+                              >
+                                <Send size={13} /> Submit Proof
+                              </button>
+                            )}
+
+                          {status === "pending_review" && canManageTasks && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setRevisionError("");
+                                  setRevisionTask(task);
+                                  setRevisionNote("");
+                                }}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 sm:min-h-[38px] sm:flex-none"
+                              >
+                                <RotateCcw size={13} /> Request Revision
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleApproveTask(task)}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none sm:min-h-[38px] sm:flex-none"
+                              >
+                                <Check size={14} /> Approve
+                              </button>
+                            </>
+                          )}
+                        </div>
                       )}
 
-                    {status === "pending_review" && canManageTasks && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setRevisionError("");
-                            setRevisionTask(task);
-                            setRevisionNote("");
-                          }}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
-                        >
-                          <RotateCcw size={13} /> Request Revision
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleApproveTask(task)}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
-                        >
-                          <Check size={14} /> Approve
-                        </button>
-                      </>
-                    )}
-
-                    {canManageTasks && (
-                      <div className="ml-auto flex items-center gap-1.5 lg:ml-1">
-                        {status !== "approved" && assignee && waNum && (
-                          <a
-                            href={`https://wa.me/${waNum}?text=${waText}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Send WhatsApp reminder to ${assignee.name}`}
-                            title="WhatsApp reminder"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
-                          >
-                            <MessageCircle size={15} />
-                          </a>
-                        )}
-                        {status !== "approved" && assignee?.email && (
-                          <a
-                            href={`mailto:${assignee.email}?subject=${encodeURIComponent(
-                              `Task Reminder: ${task.title}`
-                            )}&body=${waText}`}
-                            aria-label={`Send email reminder to ${assignee.name}`}
-                            title="Email reminder"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#f8fafc] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                          >
-                            <Mail size={15} />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => openEditModal(task)}
-                          aria-label={`Edit ${task.title}`}
-                          title="Edit task"
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-[#1f2f7a] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300"
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        {canDeleteTasks && (
+                      {canManageTasks && (
+                        <div className="flex items-center justify-end gap-2 sm:ml-auto lg:ml-1 lg:gap-1.5">
+                          {status !== "approved" && assignee && waNum && (
+                            <a
+                              href={`https://wa.me/${waNum}?text=${waText}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Send WhatsApp reminder to ${assignee.name}`}
+                              title="WhatsApp reminder"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 sm:h-9 sm:w-9"
+                            >
+                              <MessageCircle size={16} className="sm:h-[15px] sm:w-[15px]" />
+                            </a>
+                          )}
+                          {status !== "approved" && assignee?.email && (
+                            <a
+                              href={`mailto:${assignee.email}?subject=${encodeURIComponent(
+                                `Task Reminder: ${task.title}`
+                              )}&body=${waText}`}
+                              aria-label={`Send email reminder to ${assignee.name}`}
+                              title="Email reminder"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-[#f8fafc] text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:h-9 sm:w-9"
+                            >
+                              <Mail size={16} className="sm:h-[15px] sm:w-[15px]" />
+                            </a>
+                          )}
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => setDeleteTarget(task)}
-                            aria-label={`Delete ${task.title}`}
-                            title="Delete task"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300"
+                            onClick={() => openEditModal(task)}
+                            aria-label={`Edit ${task.title}`}
+                            title="Edit task"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-[#1f2f7a] disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300 sm:h-9 sm:w-9"
                           >
-                            <Trash2 size={14} />
+                            <Pencil size={15} className="sm:h-[14px] sm:w-[14px]" />
                           </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                          {canDeleteTasks && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setDeleteTarget(task)}
+                              aria-label={`Delete ${task.title}`}
+                              title="Delete task"
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300 sm:h-9 sm:w-9"
+                            >
+                              <Trash2 size={15} className="sm:h-[14px] sm:w-[14px]" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -1994,6 +2066,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
+      {/* Create / Edit Task Modal */}
       {showTaskModal && canManageTasks && (
         <div
           role="dialog"
@@ -2005,9 +2078,11 @@ export default function TaskManagerPage() {
           <form
             onSubmit={handleSaveTask}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-slate-200 sm:hidden" />
+
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 pb-4 pt-3 sm:px-6 sm:pt-5">
               <div>
                 <h3 className="text-lg font-bold text-[#0f172a]">
                   {editingTaskId ? "Edit Task" : "New Task"}
@@ -2029,181 +2104,185 @@ export default function TaskManagerPage() {
               </button>
             </div>
 
-            {modalError && (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
-              >
-                {modalError}
-              </p>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={labelCls}>
-                Category *
-                <select
-                  className={inputCls}
-                  value={taskForm.bucket}
-                  onChange={(e) =>
-                    setTaskForm({
-                      ...taskForm,
-                      bucket: e.target.value as TaskBucket,
-                      project_id: "",
-                      recurrence_rule: "none",
-                    })
-                  }
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              {modalError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
                 >
-                  <option value="administration">Administration</option>
-                  <option value="operations">Operations</option>
-                </select>
-              </label>
+                  {modalError}
+                </p>
+              )}
 
-              <label className={labelCls}>
-                Company
-                <select
-                  className={inputCls}
-                  disabled={
-                    (isAdmin && Boolean(activeWorkspace)) ||
-                    (!isAdmin && modalCompanyOptions.length <= 1)
-                  }
-                  value={taskForm.company_id}
-                  onChange={(e) =>
-                    setTaskForm({
-                      ...taskForm,
-                      company_id: e.target.value,
-                      project_id: "",
-                      assignee_id: "",
-                    })
-                  }
-                >
-                  <option value="">Select company</option>
-                  {modalCompanyOptions.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.status === "on_hold" ? " (On Hold)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {taskForm.bucket === "operations" && (
-                <label className={`${labelCls} sm:col-span-2`}>
-                  Linked Project *
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className={labelCls}>
+                  Category *
                   <select
-                    required
                     className={inputCls}
-                    value={taskForm.project_id}
+                    value={taskForm.bucket}
                     onChange={(e) =>
-                      setTaskForm({ ...taskForm, project_id: e.target.value })
+                      setTaskForm({
+                        ...taskForm,
+                        bucket: e.target.value as TaskBucket,
+                        project_id: "",
+                        recurrence_rule: "none",
+                      })
                     }
                   >
-                    <option value="">Select project</option>
-                    {availableProjects.map((p: any) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.is_archived ? " (Archived)" : ""}
+                    <option value="administration">Administration</option>
+                    <option value="operations">Operations</option>
+                  </select>
+                </label>
+
+                <label className={labelCls}>
+                  Company
+                  <select
+                    className={inputCls}
+                    disabled={
+                      (isAdmin && Boolean(activeWorkspace)) ||
+                      (!isAdmin && modalCompanyOptions.length <= 1)
+                    }
+                    value={taskForm.company_id}
+                    onChange={(e) =>
+                      setTaskForm({
+                        ...taskForm,
+                        company_id: e.target.value,
+                        project_id: "",
+                        assignee_id: "",
+                      })
+                    }
+                  >
+                    <option value="">Select company</option>
+                    {modalCompanyOptions.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.status === "on_hold" ? " (On Hold)" : ""}
                       </option>
                     ))}
                   </select>
                 </label>
-              )}
 
-              <label className={`${labelCls} sm:col-span-2`}>
-                Task Title *
-                <input
-                  required
-                  className={inputCls}
-                  placeholder={
-                    taskForm.bucket === "administration"
-                      ? "e.g., Monthly Payroll, GST Filing, Meta Ads Audit"
-                      : "e.g., 3D Design Submission, Permit Approval"
-                  }
-                  value={taskForm.title}
-                  onChange={(e) =>
-                    setTaskForm({ ...taskForm, title: e.target.value })
-                  }
-                />
-              </label>
+                {taskForm.bucket === "operations" && (
+                  <label className={`${labelCls} sm:col-span-2`}>
+                    Linked Project *
+                    <select
+                      required
+                      className={inputCls}
+                      value={taskForm.project_id}
+                      onChange={(e) =>
+                        setTaskForm({ ...taskForm, project_id: e.target.value })
+                      }
+                    >
+                      <option value="">Select project</option>
+                      {availableProjects.map((p: any) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.is_archived ? " (Archived)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
-              <div className={labelCls}>
-                <span>Assignee</span>
-                <AssigneeSearchDropdown
-                  employees={modalEmployeesList}
-                  companies={companies || []}
-                  value={taskForm.assignee_id}
-                  onChange={(val) =>
-                    setTaskForm({ ...taskForm, assignee_id: val })
-                  }
-                  allowAll={false}
-                  fullWidthMenu
-                  variant="field"
-                  ariaLabel="Search and select assignee"
-                />
-              </div>
-
-              <label className={labelCls}>
-                Deadline
-                <input
-                  type="date"
-                  className={inputCls}
-                  value={taskForm.deadline}
-                  onChange={(e) =>
-                    setTaskForm({ ...taskForm, deadline: e.target.value })
-                  }
-                />
-              </label>
-
-              {taskForm.bucket === "administration" && (
                 <label className={`${labelCls} sm:col-span-2`}>
-                  Recurrence
-                  <select
+                  Task Title *
+                  <input
+                    required
                     className={inputCls}
-                    value={taskForm.recurrence_rule}
-                    onChange={(e) =>
-                      setTaskForm({
-                        ...taskForm,
-                        recurrence_rule: e.target.value as RecurrenceRule,
-                      })
+                    placeholder={
+                      taskForm.bucket === "administration"
+                        ? "e.g., Monthly Payroll, GST Filing, Meta Ads Audit"
+                        : "e.g., 3D Design Submission, Permit Approval"
                     }
-                  >
-                    <option value="none">One-time</option>
-                    <option value="weekly">Weekly (repeats every 7 days)</option>
-                    <option value="monthly">Monthly</option>
-                    <option value="quarterly">Quarterly (every 3 months)</option>
-                  </select>
-                  {taskForm.recurrence_rule !== "none" && (
-                    <span className="text-[11px] font-normal text-slate-500">
-                      Next instance auto-generated on{" "}
-                      {formatDate(
-                        computeNextRecurrence(
-                          taskForm.deadline || today,
-                          taskForm.recurrence_rule
-                        )
-                      )}
-                      .
-                    </span>
-                  )}
+                    value={taskForm.title}
+                    onChange={(e) =>
+                      setTaskForm({ ...taskForm, title: e.target.value })
+                    }
+                  />
                 </label>
-              )}
 
-              <label className={`${labelCls} sm:col-span-2`}>
-                Notes
-                <textarea
-                  rows={3}
-                  className={inputCls}
-                  placeholder="Instructions, checklist, or expected deliverable format..."
-                  value={taskForm.description}
-                  onChange={(e) =>
-                    setTaskForm({ ...taskForm, description: e.target.value })
-                  }
-                />
-              </label>
+                <div className={labelCls}>
+                  <span>Assignee</span>
+                  <AssigneeSearchDropdown
+                    employees={modalEmployeesList}
+                    companies={companies || []}
+                    value={taskForm.assignee_id}
+                    onChange={(val) =>
+                      setTaskForm({ ...taskForm, assignee_id: val })
+                    }
+                    allowAll={false}
+                    fullWidthMenu
+                    variant="field"
+                    ariaLabel="Search and select assignee"
+                  />
+                </div>
+
+                <label className={labelCls}>
+                  Deadline
+                  <input
+                    type="date"
+                    className={inputCls}
+                    value={taskForm.deadline}
+                    onChange={(e) =>
+                      setTaskForm({ ...taskForm, deadline: e.target.value })
+                    }
+                  />
+                </label>
+
+                {taskForm.bucket === "administration" && (
+                  <label className={`${labelCls} sm:col-span-2`}>
+                    Recurrence
+                    <select
+                      className={inputCls}
+                      value={taskForm.recurrence_rule}
+                      onChange={(e) =>
+                        setTaskForm({
+                          ...taskForm,
+                          recurrence_rule: e.target.value as RecurrenceRule,
+                        })
+                      }
+                    >
+                      <option value="none">One-time</option>
+                      <option value="weekly">Weekly (repeats every 7 days)</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="quarterly">
+                        Quarterly (every 3 months)
+                      </option>
+                    </select>
+                    {taskForm.recurrence_rule !== "none" && (
+                      <span className="text-[11px] font-normal text-slate-500">
+                        Next instance auto-generated on{" "}
+                        {formatDate(
+                          computeNextRecurrence(
+                            taskForm.deadline || today,
+                            taskForm.recurrence_rule
+                          )
+                        )}
+                        .
+                      </span>
+                    )}
+                  </label>
+                )}
+
+                <label className={`${labelCls} sm:col-span-2`}>
+                  Notes
+                  <textarea
+                    rows={3}
+                    className={inputCls}
+                    placeholder="Instructions, checklist, or expected deliverable format..."
+                    value={taskForm.description}
+                    onChange={(e) =>
+                      setTaskForm({ ...taskForm, description: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
               <button
                 type="button"
-                className={btnSecondary}
+                className={`${btnSecondary} flex-1 sm:flex-none`}
                 disabled={busy}
                 onClick={closeTaskModal}
               >
@@ -2212,7 +2291,7 @@ export default function TaskManagerPage() {
               <button
                 type="submit"
                 disabled={busy || !hasTaskChanges}
-                className={btnPrimary}
+                className={`${btnPrimary} flex-1 sm:flex-none`}
               >
                 {busy
                   ? "Saving..."
@@ -2225,6 +2304,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
+      {/* Proof Submission Modal */}
       {proofTask && (
         <div
           role="dialog"
@@ -2236,14 +2316,16 @@ export default function TaskManagerPage() {
           <form
             onSubmit={handleSubmitProof}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-slate-200 sm:hidden" />
+
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 pb-4 pt-3 sm:px-6 sm:pt-5">
+              <div className="min-w-0">
                 <h3 className="text-lg font-bold text-[#0f172a]">
                   Submit Proof
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 truncate text-xs text-slate-500">
                   {proofTask.title}
                 </p>
               </div>
@@ -2258,44 +2340,46 @@ export default function TaskManagerPage() {
               </button>
             </div>
 
-            {proofError && (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
-              >
-                {proofError}
-              </p>
-            )}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              {proofError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+                >
+                  {proofError}
+                </p>
+              )}
 
-            <label className={labelCls}>
-              <span className="inline-flex items-center gap-1.5">
-                <Link2 size={13} /> Proof Link (Google Drive, Figma, or URL)
-              </span>
-              <input
-                type="text"
-                inputMode="url"
-                className={inputCls}
-                placeholder="https://drive.google.com/..."
-                value={proofLink}
-                onChange={(e) => setProofLink(e.target.value)}
-              />
-            </label>
+              <label className={labelCls}>
+                <span className="inline-flex items-center gap-1.5">
+                  <Link2 size={13} /> Proof Link (Google Drive, Figma, or URL)
+                </span>
+                <input
+                  type="text"
+                  inputMode="url"
+                  className={inputCls}
+                  placeholder="https://drive.google.com/..."
+                  value={proofLink}
+                  onChange={(e) => setProofLink(e.target.value)}
+                />
+              </label>
 
-            <label className={labelCls}>
-              Completion Note
-              <textarea
-                rows={3}
-                className={inputCls}
-                placeholder="Summarize what was completed..."
-                value={proofNote}
-                onChange={(e) => setProofNote(e.target.value)}
-              />
-            </label>
+              <label className={labelCls}>
+                Completion Note
+                <textarea
+                  rows={3}
+                  className={inputCls}
+                  placeholder="Summarize what was completed..."
+                  value={proofNote}
+                  onChange={(e) => setProofNote(e.target.value)}
+                />
+              </label>
+            </div>
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
               <button
                 type="button"
-                className={btnSecondary}
+                className={`${btnSecondary} flex-1 sm:flex-none`}
                 disabled={busy}
                 onClick={closeProofModal}
               >
@@ -2304,7 +2388,7 @@ export default function TaskManagerPage() {
               <button
                 type="submit"
                 disabled={busy || !hasProofChanges}
-                className={btnPrimary}
+                className={`${btnPrimary} flex-1 sm:flex-none`}
               >
                 {busy ? "Submitting..." : "Mark Pending Review"}
               </button>
@@ -2313,6 +2397,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
+      {/* Request Revision Modal */}
       {revisionTask && canManageTasks && (
         <div
           role="dialog"
@@ -2324,14 +2409,16 @@ export default function TaskManagerPage() {
           <form
             onSubmit={handleRequestRevision}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
+            <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-slate-200 sm:hidden" />
+
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 pb-4 pt-3 sm:px-6 sm:pt-5">
+              <div className="min-w-0">
                 <h3 className="text-lg font-bold text-[#0f172a]">
                   Request Revision
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 truncate text-xs text-slate-500">
                   Returns "{revisionTask.title}" to In Progress.
                 </p>
               </div>
@@ -2346,31 +2433,33 @@ export default function TaskManagerPage() {
               </button>
             </div>
 
-            {revisionError && (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
-              >
-                {revisionError}
-              </p>
-            )}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              {revisionError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+                >
+                  {revisionError}
+                </p>
+              )}
 
-            <label className={labelCls}>
-              Revision Instructions *
-              <textarea
-                required
-                rows={3}
-                className={inputCls}
-                placeholder="State clearly what needs to be updated..."
-                value={revisionNote}
-                onChange={(e) => setRevisionNote(e.target.value)}
-              />
-            </label>
+              <label className={labelCls}>
+                Revision Instructions *
+                <textarea
+                  required
+                  rows={3}
+                  className={inputCls}
+                  placeholder="State clearly what needs to be updated..."
+                  value={revisionNote}
+                  onChange={(e) => setRevisionNote(e.target.value)}
+                />
+              </label>
+            </div>
 
-            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
               <button
                 type="button"
-                className={btnSecondary}
+                className={`${btnSecondary} flex-1 sm:flex-none`}
                 disabled={busy}
                 onClick={closeRevisionModal}
               >
@@ -2379,7 +2468,7 @@ export default function TaskManagerPage() {
               <button
                 type="submit"
                 disabled={busy || !hasRevisionChanges}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200 sm:min-h-[42px] sm:flex-none"
               >
                 {busy ? "Sending..." : "Send Back"}
               </button>
@@ -2388,6 +2477,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
+      {/* Delete Confirmation Modal */}
       {deleteTarget && canDeleteTasks && (
         <div
           role="dialog"
@@ -2398,8 +2488,9 @@ export default function TaskManagerPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="w-full max-w-sm space-y-4 rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6"
           >
+            <div className="mx-auto -mt-1 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
             <div>
               <h3 className="text-lg font-bold text-[#0f172a]">Delete Task</h3>
               <p className="mt-1 text-sm text-slate-600">
@@ -2408,10 +2499,10 @@ export default function TaskManagerPage() {
                 ? This action cannot be undone.
               </p>
             </div>
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="flex gap-2 border-t border-slate-100 pt-4 sm:justify-end">
               <button
                 type="button"
-                className={btnSecondary}
+                className={`${btnSecondary} flex-1 sm:flex-none`}
                 disabled={busy}
                 onClick={() => setDeleteTarget(null)}
               >
@@ -2419,7 +2510,7 @@ export default function TaskManagerPage() {
               </button>
               <button
                 type="button"
-                className={btnDanger}
+                className={`${btnDanger} flex-1 sm:flex-none`}
                 disabled={busy}
                 onClick={() => void handleConfirmDelete()}
               >
