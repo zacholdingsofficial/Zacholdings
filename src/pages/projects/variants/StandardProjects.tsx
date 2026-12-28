@@ -33,6 +33,8 @@ import {
   FileVideo,
   Globe,
   Lock,
+  SlidersHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { getSubtreeCompanyIds, useAuthStore } from "../../../store/authStore";
 import { useDataStore } from "../../../store/dataStore";
@@ -95,6 +97,12 @@ const RESOURCE_TYPES = [
     bg: "bg-blue-50 border-blue-200",
   },
 ];
+
+const selectPillCls =
+  "min-h-[42px] lg:min-h-[40px] w-full rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
+
+const hideScrollbar =
+  "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 const normalizeTaskStatus = (
   rawStatus: any,
@@ -185,6 +193,7 @@ export default function StandardProjects({
     "newest" | "due_date_asc" | "due_date_desc"
   >("newest");
   const [layoutView, setLayoutView] = useState<"grid" | "list">("list");
+  const [showFiltersMobile, setShowFiltersMobile] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
@@ -249,9 +258,9 @@ export default function StandardProjects({
     );
   }, [isAdmin, companies, scopeCompanyIds]);
 
-  const [expandedFinanceEmpId, setExpandedFinanceEmpId] = useState<number | null>(
-    null
-  );
+  const [expandedFinanceEmpId, setExpandedFinanceEmpId] = useState<
+    number | null
+  >(null);
   const [showDescription, setShowDescription] = useState(false);
 
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -293,7 +302,12 @@ export default function StandardProjects({
     company_id: currentCompanyId,
     customer_id: "",
     internal_company_id: "",
-    resource_links: [] as { id: string; title: string; url: string; type: string }[],
+    resource_links: [] as {
+      id: string;
+      title: string;
+      url: string;
+      type: string;
+    }[],
     assignee_ids: [] as number[],
     milestones: DEFAULT_MILESTONES,
   });
@@ -393,12 +407,14 @@ export default function StandardProjects({
       projects.length > 0 &&
       lastAutoOpenedIdRef.current !== autoOpenProjectId
     ) {
-      const projToOpen = projects.find(
-        (p: any) => p.id === autoOpenProjectId
-      );
+      const projToOpen = projects.find((p: any) => p.id === autoOpenProjectId);
       if (projToOpen) {
         lastAutoOpenedIdRef.current = autoOpenProjectId;
-        openProjectDetails(projToOpen, canManageProjects ? "admin" : "user", false);
+        openProjectDetails(
+          projToOpen,
+          canManageProjects ? "admin" : "user",
+          false
+        );
       }
     }
     if (!autoOpenProjectId) {
@@ -407,11 +423,21 @@ export default function StandardProjects({
     if (targetProjectId && projects.length > 0) {
       const projToOpen = projects.find((p: any) => p.id === targetProjectId);
       if (projToOpen) {
-        openProjectDetails(projToOpen, canManageProjects ? "admin" : "user", true);
+        openProjectDetails(
+          projToOpen,
+          canManageProjects ? "admin" : "user",
+          true
+        );
         setTargetProjectId(null);
       }
     }
-  }, [autoOpenProjectId, targetProjectId, projects, canManageProjects, setTargetProjectId]);
+  }, [
+    autoOpenProjectId,
+    targetProjectId,
+    projects,
+    canManageProjects,
+    setTargetProjectId,
+  ]);
 
   const loadProjectExpenses = async (projectId: number) => {
     try {
@@ -493,6 +519,20 @@ export default function StandardProjects({
       return 0;
     });
 
+  const activeFilterCount =
+    Number(filterStatus !== "All") +
+    Number(isGlobalAdmin && filterCompanyId !== "all") +
+    Number(sortOption !== "newest");
+  const hasFilters = Boolean(activeFilterCount || searchQuery.trim());
+
+  const resetFilters = () => {
+    setSearchQuery("");
+    setFilterStatus("All");
+    setFilterCompanyId("all");
+    setSortOption("newest");
+    setCurrentPage(1);
+  };
+
   const totalPages = Math.ceil(visibleProjects.length / itemsPerPage) || 1;
   const paginatedProjects = visibleProjects.slice(
     (currentPage - 1) * itemsPerPage,
@@ -545,9 +585,7 @@ export default function StandardProjects({
   };
 
   const handleProjectClick = (project: any) => {
-    const projComp = companies.find(
-      (c: any) => c.id === project.company_id
-    );
+    const projComp = companies.find((c: any) => c.id === project.company_id);
     const isAcademyProj =
       projComp?.business_type === "academy" ||
       ["Course", "Workshop", "Internship"].includes(project.metadata?.type);
@@ -1251,7 +1289,10 @@ export default function StandardProjects({
     });
   };
 
-  const handleUpdateProjectPayment = async (paymentId: number, _empId: number) => {
+  const handleUpdateProjectPayment = async (
+    paymentId: number,
+    _empId: number
+  ) => {
     if (!showFinance || editPaymentForm.amount <= 0) return;
     setIsSaving(true);
     try {
@@ -1692,11 +1733,11 @@ export default function StandardProjects({
       case "Planning":
         return "bg-slate-100 text-slate-700 border-slate-200";
       case "In Progress":
-        return "bg-blue-50 text-blue-700 border-blue-200";
+        return "bg-[#eff5ff] text-[#1d4ed8] border-[#dbeafe]";
       case "Review":
-        return "bg-amber-50 text-amber-700 border-amber-200";
+        return "bg-amber-50 text-amber-800 border-amber-200";
       case "Completed":
-        return "bg-green-50 text-green-700 border-green-200";
+        return "bg-emerald-50 text-emerald-700 border-emerald-200";
       default:
         return "bg-slate-50 text-slate-700 border-slate-200";
     }
@@ -1712,23 +1753,23 @@ export default function StandardProjects({
     if (diffDays < 0)
       return {
         label: "Overdue",
-        style: "text-red-600 bg-red-50 border-red-200",
+        style: "text-rose-700 bg-rose-50 border-rose-200",
         icon: AlertCircle,
-        dot: "bg-red-500",
+        dot: "bg-rose-500",
       };
     if (diffDays === 0)
       return {
         label: "Due Today",
-        style: "text-amber-600 bg-amber-50 border-amber-200",
+        style: "text-amber-800 bg-amber-50 border-amber-200",
         icon: Clock,
         dot: "bg-amber-500",
       };
     if (diffDays <= 7)
       return {
         label: `Due in ${diffDays}d`,
-        style: "text-green-600 bg-green-50 border-green-200",
+        style: "text-emerald-700 bg-emerald-50 border-emerald-200",
         icon: Clock,
-        dot: "bg-green-500",
+        dot: "bg-emerald-500",
       };
     return {
       label: `Due in ${diffDays}d`,
@@ -1742,23 +1783,23 @@ export default function StandardProjects({
     switch (status) {
       case "Approved":
         return {
-          bg: "bg-green-50",
-          text: "text-green-700",
-          border: "border-green-200",
+          bg: "bg-emerald-50",
+          text: "text-emerald-700",
+          border: "border-emerald-200",
           icon: ThumbsUp,
         };
       case "Rejected":
         return {
-          bg: "bg-red-50",
-          text: "text-red-700",
-          border: "border-red-200",
+          bg: "bg-rose-50",
+          text: "text-rose-700",
+          border: "border-rose-200",
           icon: ThumbsDown,
         };
       case "Reviewed":
         return {
-          bg: "bg-blue-50",
-          text: "text-blue-700",
-          border: "border-blue-200",
+          bg: "bg-[#eff5ff]",
+          text: "text-[#1d4ed8]",
+          border: "border-[#dbeafe]",
           icon: Eye,
         };
       default:
@@ -1864,9 +1905,20 @@ export default function StandardProjects({
     )
   ).length;
 
+  const activeScopeCompany = currentCompanyId
+    ? companies.find((c: any) => c.id?.toString() === currentCompanyId)
+    : filterCompanyId !== "all"
+    ? companies.find((c: any) => c.id?.toString() === filterCompanyId)
+    : null;
+  const scopeEyebrow = activeScopeCompany?.name
+    ? activeScopeCompany.name.toUpperCase()
+    : isGlobalAdmin
+    ? "ALL SUBSIDIARIES"
+    : "PROJECTS WORKSPACE";
+
   if (isMarketing) {
     return (
-      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto my-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:my-20 sm:p-8">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
           <Lock className="h-5 w-5" />
         </div>
@@ -1882,109 +1934,147 @@ export default function StandardProjects({
 
   return (
     <>
-      <div className="max-w-[1200px] mx-auto space-y-8 animate-in fade-in duration-700 pb-12 relative z-0 print:p-0 print:m-0">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 print:hidden">
+      <div className="relative z-0 mx-auto max-w-[1400px] space-y-4 pb-20 text-[#0f172a] animate-in fade-in duration-500 sm:space-y-6 sm:pb-10 print:m-0 print:p-0">
+        {/* Header */}
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between print:hidden">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
-              Projects Workspace
+            <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb] sm:text-[11px]">
+              {scopeEyebrow}
+            </span>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0f172a] sm:mt-2.5 sm:text-[38px] sm:leading-none">
+              Projects.
             </h1>
-            <p className="text-sm font-medium text-slate-500 mt-1">
-              Manage project assignments, timelines, and budgets efficiently.
+            <p className="mt-1 hidden text-sm font-medium text-slate-500 sm:block">
+              Manage project assignments, timelines, deliverables, and budgets.
             </p>
           </div>
           {canManageProjects && (
             <button
               type="button"
               onClick={openNewProject}
-              className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm px-6 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center shrink-0"
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] sm:min-h-[42px] sm:w-auto"
             >
-              <Plus className="h-4 w-4 mr-2" /> New Project
+              <Plus className="h-4 w-4" /> New Project
             </button>
           )}
-        </div>
+        </header>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 flex flex-col sm:flex-row items-center justify-between gap-6 print:hidden w-full">
-          <div className="flex items-center gap-4 w-full sm:w-1/4">
-            <div className="h-12 w-12 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
-              <Layers className="h-6 w-6" />
+        {/* Responsive 2x2 Mobile / 4-col Desktop KPI Strip */}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4 print:hidden">
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:p-5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a] sm:h-11 sm:w-11">
+              <Layers className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">
+            <div className="min-w-0">
+              <p className="text-xl font-bold leading-none tabular-nums text-[#0f172a] sm:text-2xl">
                 {activeProjectsCount}
               </p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
-                Active Projects
+              <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">
+                Active
               </p>
             </div>
           </div>
-          <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
-          <div className="flex items-center gap-4 w-full sm:w-1/4">
-            <div className="h-12 w-12 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0 border border-red-100">
-              <AlertCircle className="h-6 w-6" />
+
+          <div
+            className={`flex items-center gap-3 rounded-2xl border p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:p-5 ${
+              overdueProjectsCount > 0
+                ? "border-rose-200 bg-rose-50/40"
+                : "border-slate-200/90 bg-white"
+            }`}
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-600 sm:h-11 sm:w-11">
+              <AlertCircle className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">
+            <div className="min-w-0">
+              <p className="text-xl font-bold leading-none tabular-nums text-[#0f172a] sm:text-2xl">
                 {overdueProjectsCount}
               </p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+              <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">
                 Overdue
               </p>
             </div>
           </div>
-          <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
-          <div className="flex items-center gap-4 w-full sm:w-1/4">
-            <div className="h-12 w-12 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
-              <ListTodo className="h-6 w-6" />
+
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:p-5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff] text-[#2563eb] sm:h-11 sm:w-11">
+              <ListTodo className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">
+            <div className="min-w-0">
+              <p className="text-xl font-bold leading-none tabular-nums text-[#0f172a] sm:text-2xl">
                 {totalTasksCount}
               </p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
-                Total Tasks
+              <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">
+                Tasks
               </p>
             </div>
           </div>
-          <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
-          <div className="flex items-center gap-4 w-full sm:w-1/4">
-            <div className="h-12 w-12 rounded-lg bg-green-50 text-green-600 flex items-center justify-center shrink-0 border border-green-100">
-              <CheckCircle2 className="h-6 w-6" />
+
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:gap-4 sm:p-5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 sm:h-11 sm:w-11">
+              <CheckCircle2 className="h-5 w-5" />
             </div>
-            <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">
+            <div className="min-w-0">
+              <p className="text-xl font-bold leading-none tabular-nums text-[#0f172a] sm:text-2xl">
                 {completedProjectsCount}
               </p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+              <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:text-[11px]">
                 Completed
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex gap-4 border-b border-slate-200 overflow-x-auto max-sm:[&::-webkit-scrollbar]:hidden print:hidden">
+        {/* Workflow Tabs */}
+        <div
+          className={`flex gap-6 overflow-x-auto border-b border-slate-200 ${hideScrollbar} print:hidden`}
+        >
           <button
-            onClick={() => setProjectTab("all")}
-            className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap ${
+            type="button"
+            onClick={() => {
+              setProjectTab("all");
+              setCurrentPage(1);
+            }}
+            className={`relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap pb-3 text-sm font-bold transition ${
               projectTab === "all"
-                ? "border-blue-600 text-blue-700"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "text-[#142352]"
+                : "text-slate-500 hover:text-slate-800"
             }`}
           >
-            All Workflows
+            <span>All Workflows</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                projectTab === "all"
+                  ? "bg-[#eff5ff] text-[#1d4ed8]"
+                  : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {allRelevantProjects.length}
+            </span>
+            {projectTab === "all" && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#1f2f7a]"
+              />
+            )}
           </button>
+
           {(isAdmin || (isHead && allowedFinanceCompanyIds.length > 0)) &&
             pendingBillingProjects.length > 0 && (
               <button
-                onClick={() => setProjectTab("pending_billing")}
-                className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
+                type="button"
+                onClick={() => {
+                  setProjectTab("pending_billing");
+                  setCurrentPage(1);
+                }}
+                className={`relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap pb-3 text-sm font-bold transition ${
                   projectTab === "pending_billing"
-                    ? "border-amber-500 text-amber-700"
-                    : "border-transparent text-slate-500 hover:text-slate-700"
+                    ? "text-amber-800"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Awaiting Billing
+                <span>Awaiting Billing</span>
                 <span
-                  className={`px-2 py-0.5 rounded text-xs font-bold ${
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
                     projectTab === "pending_billing"
                       ? "bg-amber-100 text-amber-800"
                       : "bg-slate-100 text-slate-600"
@@ -1992,102 +2082,219 @@ export default function StandardProjects({
                 >
                   {pendingBillingProjects.length}
                 </span>
+                {projectTab === "pending_billing" && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-amber-500"
+                  />
+                )}
               </button>
             )}
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center gap-3 print:hidden">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search projects by name, client or team..."
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full h-10 pl-9 pr-4 rounded-lg border border-slate-200 text-sm font-medium outline-none bg-slate-50 focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 placeholder:text-slate-400 text-slate-900 transition-colors"
-            />
-          </div>
-
-          <div className="w-full sm:w-48 shrink-0">
-            <select
-              value={sortOption}
-              onChange={(e) => setSortOption(e.target.value as any)}
-              className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors appearance-none"
-            >
-              <option value="newest">Newest First</option>
-              <option value="due_date_asc">Due Date (Earliest)</option>
-              <option value="due_date_desc">Due Date (Latest)</option>
-            </select>
-          </div>
-
-          {isGlobalAdmin && (
-            <div className="w-full sm:w-60 shrink-0">
-              <select
-                value={filterCompanyId}
+        {/* Compact Single-Row Mobile / Inline Desktop Search & Filters */}
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] print:hidden">
+          <div className="flex items-center gap-2">
+            <div className="relative flex min-w-0 flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                aria-label="Search projects"
+                placeholder="Search project, client, or team..."
+                value={searchQuery}
                 onChange={(e) => {
-                  setFilterCompanyId(e.target.value);
+                  setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors appearance-none"
+                className="min-h-[42px] w-full rounded-xl bg-transparent pl-9 pr-9 text-base font-medium text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCurrentPage(1);
+                  }}
+                  className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={showFiltersMobile}
+              onClick={() => setShowFiltersMobile((v) => !v)}
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition lg:hidden ${
+                activeFilterCount > 0
+                  ? "border-[#1f2f7a]/35 bg-[#eff5ff] text-[#142352]"
+                  : "border-slate-200 bg-[#f8fafc] text-slate-700"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden xs:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1f2f7a] px-1 text-[10px] font-bold text-white tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            <div className="hidden items-center gap-2 lg:flex">
+              <select
+                aria-label="Sort projects"
+                value={sortOption}
+                onChange={(e) => setSortOption(e.target.value as any)}
+                className={`${selectPillCls} !w-44`}
               >
-                <option value="all">Global (All Subsidiaries)</option>
-                {companies.map((c: any) => (
-                  <option key={c.id} value={c.id.toString()}>
-                    {c.name}
-                    {c.status === "on_hold" ? " (On Hold)" : ""}
+                <option value="newest">Newest First</option>
+                <option value="due_date_asc">Due Date (Earliest)</option>
+                <option value="due_date_desc">Due Date (Latest)</option>
+              </select>
+
+              {isGlobalAdmin && (
+                <select
+                  aria-label="Filter by subsidiary"
+                  value={filterCompanyId}
+                  onChange={(e) => {
+                    setFilterCompanyId(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className={`${selectPillCls} !w-52`}
+                >
+                  <option value="all">All Subsidiaries</option>
+                  {companies.map((c: any) => (
+                    <option key={c.id} value={c.id.toString()}>
+                      {c.name}
+                      {c.status === "on_hold" ? " (On Hold)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                aria-label="Filter by status"
+                value={filterStatus}
+                onChange={(e) => {
+                  setFilterStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className={`${selectPillCls} !w-40`}
+              >
+                <option value="All">All Statuses</option>
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
                   </option>
                 ))}
               </select>
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  title="Reset filters"
+                  aria-label="Reset filters"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setLayoutView("grid")}
+                title="Grid View"
+                aria-label="Grid View"
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                  layoutView === "grid"
+                    ? "bg-white text-[#1f2f7a] shadow-sm"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutView("list")}
+                title="List View"
+                aria-label="List View"
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                  layoutView === "list"
+                    ? "bg-white text-[#1f2f7a] shadow-sm"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {showFiltersMobile && (
+            <div className="mt-2 grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2 lg:hidden">
+              <select
+                aria-label="Sort projects"
+                value={sortOption}
+                onChange={(e) => setSortOption(e.target.value as any)}
+                className={selectPillCls}
+              >
+                <option value="newest">Sort: Newest First</option>
+                <option value="due_date_asc">Sort: Due Date (Earliest)</option>
+                <option value="due_date_desc">Sort: Due Date (Latest)</option>
+              </select>
+
+              <select
+                aria-label="Filter by status"
+                value={filterStatus}
+                onChange={(e) => {
+                  setFilterStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className={selectPillCls}
+              >
+                <option value="All">All Statuses</option>
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+
+              {isGlobalAdmin && (
+                <select
+                  aria-label="Filter by subsidiary"
+                  value={filterCompanyId}
+                  onChange={(e) => {
+                    setFilterCompanyId(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className={`${selectPillCls} sm:col-span-2`}
+                >
+                  <option value="all">All Subsidiaries</option>
+                  {companies.map((c: any) => (
+                    <option key={c.id} value={c.id.toString()}>
+                      {c.name}
+                      {c.status === "on_hold" ? " (On Hold)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 sm:col-span-2"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Clear filters
+                </button>
+              )}
             </div>
           )}
-
-          <div className="w-full sm:w-48 shrink-0">
-            <select
-              value={filterStatus}
-              onChange={(e) => {
-                setFilterStatus(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer appearance-none hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors"
-            >
-              <option value="All">All Statuses</option>
-              {STATUS_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg shrink-0">
-            <button
-              type="button"
-              onClick={() => setLayoutView("grid")}
-              title="Grid View"
-              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${
-                layoutView === "grid"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-slate-500 hover:text-slate-900"
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutView("list")}
-              title="List View"
-              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${
-                layoutView === "list"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-slate-500 hover:text-slate-900"
-              }`}
-            >
-              <List className="h-4 w-4" />
-            </button>
-          </div>
         </div>
 
         <ProjectList
@@ -2114,30 +2321,30 @@ export default function StandardProjects({
         />
 
         {isPrintingPayslip && selectedProject && isUserView && (
-          <div className="absolute inset-0 bg-white z-[100] p-10 print:block hidden">
-            <div className="text-center mb-10 pb-6 border-b border-slate-200">
-              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+          <div className="absolute inset-0 z-[100] hidden bg-white p-10 print:block">
+            <div className="mb-10 border-b border-slate-200 pb-6 text-center">
+              <h1 className="text-3xl font-bold tracking-tight text-slate-900">
                 Project Payment Remittance
               </h1>
-              <p className="text-sm font-semibold text-slate-500 mt-2 uppercase tracking-widest">
+              <p className="mt-2 text-sm font-semibold uppercase tracking-widest text-slate-500">
                 {selectedProject.name}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-10 mb-10 text-sm">
+            <div className="mb-10 grid grid-cols-2 gap-10 text-sm">
               <div>
-                <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">
                   Prepared For
                 </p>
-                <p className="font-bold text-slate-900 text-lg">
+                <p className="text-lg font-bold text-slate-900">
                   {getAvatar(employeeId)?.name}
                 </p>
-                <p className="text-slate-600 font-medium">
+                <p className="font-medium text-slate-600">
                   {getAvatar(employeeId)?.role}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">
                   Date Issued
                 </p>
                 <p className="font-bold text-slate-900">
@@ -2146,12 +2353,12 @@ export default function StandardProjects({
               </div>
             </div>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden mb-10">
-              <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between font-semibold text-slate-900 text-xs uppercase tracking-widest">
+            <div className="mb-10 overflow-hidden rounded-xl border border-slate-200">
+              <div className="flex justify-between border-b border-slate-200 bg-slate-50 px-6 py-4 text-xs font-semibold uppercase tracking-widest text-slate-900">
                 <span>Compensation Breakdown</span>
                 <span>Amount</span>
               </div>
-              <div className="px-6 py-5 flex justify-between border-b border-slate-200">
+              <div className="flex justify-between border-b border-slate-200 px-6 py-5">
                 <span className="font-medium text-slate-700">
                   Project Allocation
                 </span>
@@ -2159,7 +2366,7 @@ export default function StandardProjects({
                   ₹{(userAllocation?.allocated_amount || 0).toLocaleString()}
                 </span>
               </div>
-              <div className="px-6 py-5 flex justify-between border-b border-slate-200">
+              <div className="flex justify-between border-b border-slate-200 px-6 py-5">
                 <span className="font-medium text-slate-700">
                   Performance Incentive
                 </span>
@@ -2167,18 +2374,18 @@ export default function StandardProjects({
                   + ₹{(userAllocation?.incentive_amount || 0).toLocaleString()}
                 </span>
               </div>
-              <div className="px-6 py-5 bg-slate-50 flex justify-between">
-                <span className="font-bold text-slate-900 text-lg">
+              <div className="flex justify-between bg-slate-50 px-6 py-5">
+                <span className="text-lg font-bold text-slate-900">
                   Total Earnings
                 </span>
-                <span className="font-bold text-slate-900 text-lg">
+                <span className="text-lg font-bold text-slate-900">
                   ₹{userTotalAllocated.toLocaleString()}
                 </span>
               </div>
             </div>
 
             <div className="mb-10">
-              <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-4">
+              <h3 className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500">
                 Payment History
               </h3>
               {userProjectPayments.length === 0 ? (
@@ -2190,7 +2397,7 @@ export default function StandardProjects({
                   {userProjectPayments.map((p: any) => (
                     <div
                       key={p.id}
-                      className="flex justify-between items-center border-b border-slate-100 pb-2 text-sm"
+                      className="flex items-center justify-between border-b border-slate-100 pb-2 text-sm"
                     >
                       <span className="text-slate-600">
                         {new Date(p.payment_date).toLocaleDateString()} -{" "}
@@ -2205,9 +2412,9 @@ export default function StandardProjects({
               )}
             </div>
 
-            <div className="flex justify-end pt-6 border-t border-slate-200">
+            <div className="flex justify-end border-t border-slate-200 pt-6">
               <div className="text-right">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-1">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">
                   Current Balance Due
                 </p>
                 <p className="text-2xl font-bold text-slate-900">
@@ -2228,35 +2435,38 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10000] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+                onClick={() => setRoleSelectProject(null)}
+                className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 20 }}
+                  initial={{ scale: 0.96, y: 20 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 20 }}
-                  className="bg-white rounded-xl p-8 w-full max-w-sm shadow-2xl flex flex-col border border-slate-200"
+                  exit={{ scale: 0.96, y: 20 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex w-full max-w-sm flex-col rounded-t-3xl border border-slate-200 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-7"
                 >
-                  <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center mb-6 border border-blue-100">
+                  <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                  <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a]">
                     <Layers className="h-6 w-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                  <h3 className="mb-1.5 text-lg font-bold text-[#0f172a]">
                     Open Workspace As
                   </h3>
-                  <p className="text-sm font-medium text-slate-500 mb-8">
+                  <p className="mb-6 text-sm font-medium text-slate-500">
                     You are assigned to tasks on{" "}
-                    <strong className="text-slate-800">
+                    <strong className="text-[#0f172a]">
                       {roleSelectProject.name}
                     </strong>
                     . How would you like to view it?
                   </p>
 
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <button
                       type="button"
                       onClick={() =>
                         openProjectDetails(roleSelectProject, "admin")
                       }
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm"
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#1f2f7a] text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e]"
                     >
                       Manage Workspace
                     </button>
@@ -2265,7 +2475,7 @@ export default function StandardProjects({
                       onClick={() =>
                         openProjectDetails(roleSelectProject, "user")
                       }
-                      className="w-full bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-slate-200 bg-white text-sm font-semibold text-[#0f172a] transition hover:bg-slate-50"
                     >
                       My Tasks
                     </button>
@@ -2274,7 +2484,7 @@ export default function StandardProjects({
                   <button
                     type="button"
                     onClick={() => setRoleSelectProject(null)}
-                    className="mt-6 w-full text-slate-500 hover:text-slate-800 font-semibold text-sm transition-colors"
+                    className="mt-4 min-h-[40px] w-full text-sm font-semibold text-slate-500 transition hover:text-slate-800"
                   >
                     Cancel
                   </button>
@@ -2457,20 +2667,30 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10005] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+                onClick={() => {
+                  setTimelineModalEmpId(null);
+                  setReactionFormId(null);
+                }}
+                className="fixed inset-0 z-[10005] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 20 }}
+                  initial={{ scale: 0.96, y: 20 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 20 }}
-                  className="bg-slate-50 rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200"
+                  exit={{ scale: 0.96, y: 20 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-slate-50 shadow-2xl sm:max-h-[85vh] sm:rounded-3xl"
                 >
-                  <div className="px-6 py-5 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-4">
-                      <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-sm font-bold text-slate-600 overflow-hidden border border-slate-200">
+                  <div className="bg-white pt-2.5 sm:hidden">
+                    <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-200" />
+                  </div>
+                  <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-6 sm:py-5">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-slate-100 text-sm font-bold text-slate-600">
                         {getAvatar(timelineModalEmpId)?.profile_image_url ? (
                           <img
-                            src={getAvatar(timelineModalEmpId)?.profile_image_url}
+                            src={
+                              getAvatar(timelineModalEmpId)?.profile_image_url
+                            }
                             alt=""
                             className="h-full w-full object-cover"
                           />
@@ -2480,42 +2700,45 @@ export default function StandardProjects({
                             .toUpperCase()
                         )}
                       </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-slate-900 leading-none">
-                          {getAvatar(timelineModalEmpId)?.name || "Unknown User"}
+                      <div className="min-w-0">
+                        <h3 className="truncate text-base font-bold leading-none text-[#0f172a] sm:text-lg">
+                          {getAvatar(timelineModalEmpId)?.name ||
+                            "Unknown User"}
                         </h3>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-1">
+                        <p className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                           Timeline & Updates
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
+                      aria-label="Close timeline"
                       onClick={() => {
                         setTimelineModalEmpId(null);
                         setReactionFormId(null);
                       }}
-                      className="h-8 w-8 bg-slate-100 hover:bg-slate-200 rounded text-slate-500 transition-colors flex justify-center items-center"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500 transition hover:bg-slate-100"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-6 space-y-8">
+                  <div className="flex-1 space-y-6 overflow-y-auto p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:space-y-8 sm:p-6">
                     <div>
-                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                        <ListTodo className="h-4 w-4" /> Assigned Tasks
+                      <h4 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+                        <ListTodo className="h-4 w-4 text-[#1f2f7a]" /> Assigned
+                        Tasks
                       </h4>
                       {displayTasks.filter(
                         (t) =>
                           t.assignee_id?.toString() ===
                           timelineModalEmpId?.toString()
                       ).length === 0 ? (
-                        <p className="text-sm text-slate-500 italic">
+                        <p className="text-sm italic text-slate-500">
                           No tasks assigned to this member.
                         </p>
                       ) : (
-                        <div className="space-y-3">
+                        <div className="space-y-2.5">
                           {displayTasks
                             .filter(
                               (t) =>
@@ -2527,24 +2750,29 @@ export default function StandardProjects({
                               return (
                                 <div
                                   key={taskKey}
-                                  className="flex items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm transition-all hover:border-slate-300"
+                                  className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:border-slate-300 sm:p-4"
                                 >
                                   <button
                                     type="button"
                                     onClick={() => handleAdminToggleTask(task)}
-                                    className={`h-5 w-5 rounded flex items-center justify-center transition-colors cursor-pointer border ${
+                                    className={`flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors ${
                                       task.is_completed
-                                        ? "bg-green-500 border-green-500"
-                                        : "bg-white border-slate-300 hover:border-gray-400"
+                                        ? "border-emerald-600 bg-emerald-600"
+                                        : "border-slate-300 bg-white hover:border-slate-400"
                                     }`}
                                   >
                                     {task.is_completed && (
-                                      <Check className="h-3 w-3 text-white" />
+                                      <Check className="h-3.5 w-3.5 text-white" />
                                     )}
                                   </button>
-                                  <span className="text-sm font-medium text-slate-900">
+                                  <span className="min-w-0 flex-1 break-words text-sm font-semibold text-[#0f172a]">
                                     {task.title}
                                   </span>
+                                  {task.is_completed && (
+                                    <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                      Done
+                                    </span>
+                                  )}
                                 </div>
                               );
                             })}
@@ -2553,14 +2781,15 @@ export default function StandardProjects({
                     </div>
 
                     <div>
-                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                        <MessageSquare className="h-4 w-4" /> Activity Log
+                      <h4 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+                        <MessageSquare className="h-4 w-4 text-[#1f2f7a]" />{" "}
+                        Activity Log
                       </h4>
 
                       {adminTimelineEntries.filter(
                         (e: any) => e && typeof e === "object"
                       ).length > 0 ? (
-                        <div className="space-y-6">
+                        <div className="space-y-5">
                           {adminTimelineEntries
                             .filter((e: any) => e && typeof e === "object")
                             .map((entry: any) => {
@@ -2568,27 +2797,28 @@ export default function StandardProjects({
                               const visual = getReactionVisuals(
                                 entry?.reaction?.status
                               );
-                              const VisualIcon =
-                                visual.icon || MessageCircle;
+                              const VisualIcon = visual.icon || MessageCircle;
 
                               return (
                                 <div
                                   key={entry.id}
-                                  className="flex flex-col relative group"
+                                  className="group relative flex flex-col"
                                 >
-                                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm z-10 relative">
+                                  <div className="relative z-10 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                                     {entry.type === "upload" && (
-                                      <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold uppercase tracking-wider rounded mb-3">
-                                        <FileText className="h-3.5 w-3.5" />{" "}
-                                        Attached File:{" "}
-                                        {entry.task_title || "Unknown"}
+                                      <span className="mb-3 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#1d4ed8]">
+                                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                                        <span className="truncate">
+                                          Attached:{" "}
+                                          {entry.task_title || "Unknown"}
+                                        </span>
                                       </span>
                                     )}
-                                    <p className="text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
+                                    <p className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-800">
                                       {entry.text || ""}
                                     </p>
-                                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-100">
-                                      <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                                      <span className="text-[11px] font-medium text-slate-500">
                                         {entry.timestamp
                                           ? new Date(
                                               entry.timestamp
@@ -2602,7 +2832,7 @@ export default function StandardProjects({
                                             onClick={() =>
                                               setReactionFormId(entry.id)
                                             }
-                                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 uppercase tracking-wider transition-colors flex items-center gap-1"
+                                            className="inline-flex min-h-[32px] items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#1f2f7a] transition hover:text-[#142352]"
                                           >
                                             <Plus className="h-3.5 w-3.5" /> Add
                                             Feedback
@@ -2613,45 +2843,48 @@ export default function StandardProjects({
 
                                   {hasReaction &&
                                     reactionFormId !== entry.id && (
-                                      <div className="ml-6 sm:ml-10 mt-2 relative">
-                                        <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
+                                      <div className="relative ml-5 mt-2 sm:ml-9">
+                                        <CornerDownRight className="absolute -left-5 top-4 h-4 w-4 text-slate-300" />
                                         <div
-                                          className={`p-4 rounded-lg border ${
+                                          className={`rounded-xl border p-3.5 sm:p-4 ${
                                             visual.bg || "bg-slate-50"
                                           } ${
                                             visual.border || "border-slate-200"
                                           }`}
                                         >
-                                          <div className="flex items-center justify-between mb-2">
+                                          <div className="mb-1.5 flex items-center justify-between">
                                             <span
-                                              className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${
+                                              className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${
                                                 visual.text || "text-slate-900"
                                               }`}
                                             >
-                                              <VisualIcon className="h-4 w-4" />{" "}
+                                              <VisualIcon className="h-3.5 w-3.5" />{" "}
                                               {entry.reaction?.status}
                                             </span>
-                                            <div className="flex gap-3">
+                                            <div className="flex gap-2">
                                               <button
                                                 type="button"
+                                                aria-label="Edit feedback"
                                                 onClick={() =>
                                                   setReactionFormId(entry.id)
                                                 }
-                                                className={`text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity ${
-                                                  visual.text || "text-slate-700"
-                                                } hover:opacity-70`}
+                                                className={`p-1 opacity-100 transition-opacity hover:opacity-70 sm:opacity-0 sm:group-hover:opacity-100 ${
+                                                  visual.text ||
+                                                  "text-slate-700"
+                                                }`}
                                               >
                                                 <Edit2 className="h-3.5 w-3.5" />
                                               </button>
                                               <button
                                                 type="button"
+                                                aria-label="Delete feedback"
                                                 onClick={() =>
                                                   handleDeleteReaction(
                                                     timelineModalEmpId,
                                                     entry.id
                                                   )
                                                 }
-                                                className="text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity text-red-600 hover:opacity-70"
+                                                className="p-1 text-rose-600 opacity-100 transition-opacity hover:opacity-70 sm:opacity-0 sm:group-hover:opacity-100"
                                               >
                                                 <Trash2 className="h-3.5 w-3.5" />
                                               </button>
@@ -2659,7 +2892,7 @@ export default function StandardProjects({
                                           </div>
                                           {entry.reaction?.text && (
                                             <p
-                                              className={`text-sm mt-1 ${
+                                              className={`mt-1 text-sm ${
                                                 visual.text || "text-slate-800"
                                               } opacity-90`}
                                             >
@@ -2671,22 +2904,25 @@ export default function StandardProjects({
                                     )}
 
                                   {reactionFormId === entry.id && (
-                                    <div className="ml-6 sm:ml-10 mt-3 relative animate-in fade-in slide-in-from-top-2">
-                                      <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
-                                      <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-lg">
-                                        <div className="flex items-center justify-between mb-4">
-                                          <span className="text-xs font-semibold text-slate-900 uppercase tracking-wider">
+                                    <div className="relative ml-5 mt-3 animate-in fade-in slide-in-from-top-2 sm:ml-9">
+                                      <CornerDownRight className="absolute -left-5 top-4 h-4 w-4 text-slate-300" />
+                                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-lg sm:p-5">
+                                        <div className="mb-3 flex items-center justify-between">
+                                          <span className="text-xs font-bold uppercase tracking-wider text-[#0f172a]">
                                             Provide Feedback
                                           </span>
                                           <button
                                             type="button"
-                                            onClick={() => setReactionFormId(null)}
-                                            className="text-slate-400 hover:text-slate-600"
+                                            aria-label="Cancel feedback"
+                                            onClick={() =>
+                                              setReactionFormId(null)
+                                            }
+                                            className="p-1 text-slate-400 hover:text-slate-600"
                                           >
                                             <X className="h-4 w-4" />
                                           </button>
                                         </div>
-                                        <div className="flex flex-wrap gap-3 mb-4">
+                                        <div className="mb-3 grid grid-cols-3 gap-2">
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -2698,9 +2934,9 @@ export default function StandardProjects({
                                               )
                                             }
                                             disabled={isSaving}
-                                            className="flex-1 py-2 bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
                                           >
-                                            <ThumbsUp className="h-4 w-4" />{" "}
+                                            <ThumbsUp className="h-3.5 w-3.5" />{" "}
                                             Approve
                                           </button>
                                           <button
@@ -2714,9 +2950,9 @@ export default function StandardProjects({
                                               )
                                             }
                                             disabled={isSaving}
-                                            className="flex-1 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
                                           >
-                                            <ThumbsDown className="h-4 w-4" />{" "}
+                                            <ThumbsDown className="h-3.5 w-3.5" />{" "}
                                             Reject
                                           </button>
                                           <button
@@ -2730,9 +2966,9 @@ export default function StandardProjects({
                                               )
                                             }
                                             disabled={isSaving}
-                                            className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#dbeafe] bg-[#eff5ff] text-xs font-bold text-[#1d4ed8] transition hover:bg-blue-100"
                                           >
-                                            <Eye className="h-4 w-4" /> Seen
+                                            <Eye className="h-3.5 w-3.5" /> Seen
                                           </button>
                                         </div>
                                         <textarea
@@ -2741,7 +2977,7 @@ export default function StandardProjects({
                                             setReactionText(e.target.value)
                                           }
                                           placeholder="Optional detailed comment..."
-                                          className="w-full h-20 rounded border border-slate-300 p-3 text-sm outline-none focus:border-slate-900 resize-none mb-4 bg-white"
+                                          className="mb-3 h-20 w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-base outline-none focus:border-[#1f2f7a] sm:text-sm"
                                         />
                                         <button
                                           type="button"
@@ -2756,7 +2992,7 @@ export default function StandardProjects({
                                           disabled={
                                             isSaving || !reactionText.trim()
                                           }
-                                          className="w-full h-10 bg-slate-900 text-white rounded text-sm font-semibold transition-colors hover:bg-slate-800 disabled:opacity-50"
+                                          className="min-h-[42px] w-full rounded-full bg-[#142352] text-sm font-semibold text-white transition hover:bg-[#0f172a] disabled:opacity-50"
                                         >
                                           Submit Note
                                         </button>
@@ -2768,8 +3004,8 @@ export default function StandardProjects({
                             })}
                         </div>
                       ) : (
-                        <div className="flex flex-col items-center justify-center text-center p-10 bg-white rounded-lg border border-dashed border-slate-300">
-                          <Clock className="h-10 w-10 text-slate-400 mb-4" />
+                        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                          <Clock className="mb-3 h-8 w-8 text-slate-300" />
                           <p className="text-sm font-medium text-slate-500">
                             No entries yet.
                           </p>
@@ -2793,45 +3029,48 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                onClick={() => setIsUploadModalOpen(false)}
+                className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 20 }}
+                  initial={{ scale: 0.96, y: 20 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 20 }}
-                  className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200"
+                  exit={{ scale: 0.96, y: 20 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
                 >
-                  <div className="bg-blue-600 p-6 sm:p-8 text-center relative border-b border-blue-700">
+                  <div className="relative shrink-0 border-b border-blue-900 bg-[#142352] p-5 text-center sm:p-7">
                     <button
                       type="button"
+                      aria-label="Close upload modal"
                       onClick={() => setIsUploadModalOpen(false)}
-                      className="absolute top-4 right-4 h-8 w-8 bg-blue-700 hover:bg-blue-800 rounded flex items-center justify-center text-white transition-colors"
+                      className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
                     >
                       <X className="h-4 w-4" />
                     </button>
-                    <div className="h-16 w-16 bg-white rounded-xl mx-auto flex items-center justify-center mb-4 shadow-sm">
-                      <UploadCloud className="h-8 w-8 text-blue-600" />
+                    <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm">
+                      <UploadCloud className="h-6 w-6 text-[#1f2f7a]" />
                     </div>
-                    <h3 className="text-xl font-bold text-white">
+                    <h3 className="text-lg font-bold text-white">
                       Project Drive
                     </h3>
-                    <p className="text-sm font-medium text-blue-100 mt-2">
+                    <p className="mt-1 truncate px-6 text-xs font-medium text-blue-100">
                       {taskToUpload.title}
                     </p>
                   </div>
-                  <div className="p-6 sm:p-8 space-y-6">
-                    <div className="space-y-6">
-                      <div className="flex items-start gap-4">
-                        <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                  <div className="flex-1 space-y-5 overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6">
+                    <div className="space-y-5">
+                      <div className="flex items-start gap-3.5">
+                        <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#eff5ff] text-xs font-bold text-[#1f2f7a]">
                           1
                         </div>
                         <div className="flex-1">
-                          <p className="text-sm font-semibold text-slate-900">
+                          <p className="text-sm font-bold text-[#0f172a]">
                             Upload to Secure Workspace
                           </p>
-                          <p className="text-sm text-slate-500 mt-1 leading-relaxed">
-                            Click below to open the secure project drive. Drag
-                            and drop your files into the folder.
+                          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                            Open the project drive folder and upload your
+                            deliverable files.
                           </p>
                           <a
                             href={
@@ -2841,11 +3080,11 @@ export default function StandardProjects({
                             }
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`mt-4 w-full flex items-center justify-center gap-2 h-10 rounded-md text-sm font-semibold transition-all ${
+                            className={`mt-3 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full text-xs font-bold transition ${
                               selectedProject?.drive_folder_url ||
                               formData.resource_links?.length > 0
-                                ? "bg-white text-blue-600 hover:bg-blue-50 border border-blue-200 shadow-sm"
-                                : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+                                ? "border border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a] hover:bg-blue-100"
+                                : "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
                             }`}
                           >
                             {selectedProject?.drive_folder_url ||
@@ -2860,25 +3099,24 @@ export default function StandardProjects({
                           </a>
                         </div>
                       </div>
-                      <div className="w-full h-px bg-slate-200" />
-                      <div className="flex items-start gap-4">
-                        <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                      <div className="h-px w-full bg-slate-100" />
+                      <div className="flex items-start gap-3.5">
+                        <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#eff5ff] text-xs font-bold text-[#1f2f7a]">
                           2
                         </div>
                         <div className="flex-1">
-                          <p className="text-sm font-semibold text-slate-900">
+                          <p className="text-sm font-bold text-[#0f172a]">
                             Add an Update Note{" "}
-                            <span className="text-red-500">*</span>
+                            <span className="text-rose-500">*</span>
                           </p>
-                          <p className="text-sm text-slate-500 mt-1 leading-relaxed mb-4">
-                            Provide a brief description of the files you just
-                            uploaded.
+                          <p className="mb-3 mt-1 text-xs leading-relaxed text-slate-500">
+                            Briefly describe the files you uploaded.
                           </p>
                           <textarea
                             value={uploadNote}
                             onChange={(e) => setUploadNote(e.target.value)}
                             placeholder="e.g., Uploaded the revised V2 floorplans in PDF format..."
-                            className="w-full h-24 rounded-md border border-slate-300 p-3 text-sm outline-none focus:border-blue-500 shadow-sm resize-none"
+                            className="h-24 w-full resize-none rounded-xl border border-slate-200 p-3 text-base outline-none focus:border-[#1f2f7a] sm:text-sm"
                           />
                         </div>
                       </div>
@@ -2891,7 +3129,7 @@ export default function StandardProjects({
                         (!selectedProject?.drive_folder_url &&
                           formData.resource_links.length === 0)
                       }
-                      className="w-full h-10 bg-blue-600 text-white hover:bg-blue-700 rounded-md text-sm font-semibold transition-all flex items-center justify-center disabled:opacity-50 shadow-sm"
+                      className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-[#1f2f7a] text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e] disabled:opacity-50"
                     >
                       {isSaving ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -2918,41 +3156,41 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                className="fixed inset-0 z-[10020] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 10 }}
+                  initial={{ scale: 0.96, y: 12 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 10 }}
-                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                  exit={{ scale: 0.96, y: 12 }}
+                  className="relative flex w-full max-w-sm flex-col items-center rounded-t-3xl border border-slate-200 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center shadow-2xl sm:rounded-3xl sm:p-7"
                 >
                   <div
-                    className={`h-14 w-14 rounded-full flex items-center justify-center mb-5 border ${
+                    className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border ${
                       customAlert.type === "error"
-                        ? "bg-red-50 border-red-100 text-red-600"
+                        ? "border-rose-100 bg-rose-50 text-rose-600"
                         : customAlert.type === "success"
-                        ? "bg-green-50 border-green-100 text-green-600"
-                        : "bg-blue-50 border-blue-100 text-blue-600"
+                        ? "border-emerald-100 bg-emerald-50 text-emerald-600"
+                        : "border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a]"
                     }`}
                   >
                     {customAlert.type === "error" ? (
-                      <AlertCircle className="h-7 w-7" />
+                      <AlertCircle className="h-6 w-6" />
                     ) : customAlert.type === "success" ? (
-                      <CheckCircle2 className="h-7 w-7" />
+                      <CheckCircle2 className="h-6 w-6" />
                     ) : (
-                      <Info className="h-7 w-7" />
+                      <Info className="h-6 w-6" />
                     )}
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                  <h3 className="mb-1.5 text-lg font-bold text-[#0f172a]">
                     {customAlert.title}
                   </h3>
-                  <p className="text-sm text-slate-500 mb-8 leading-relaxed font-medium">
+                  <p className="mb-6 text-sm font-medium leading-relaxed text-slate-500">
                     {customAlert.message}
                   </p>
                   <button
                     type="button"
                     onClick={() => setCustomAlert(null)}
-                    className="w-full h-10 rounded-md text-white font-semibold text-sm transition-colors bg-blue-600 hover:bg-blue-700 shadow-sm"
+                    className="min-h-[44px] w-full rounded-full bg-[#1f2f7a] text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e]"
                   >
                     OK
                   </button>
@@ -2972,28 +3210,28 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                className="fixed inset-0 z-[10020] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 10 }}
+                  initial={{ scale: 0.96, y: 12 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 10 }}
-                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                  exit={{ scale: 0.96, y: 12 }}
+                  className="relative flex w-full max-w-sm flex-col items-center rounded-t-3xl border border-slate-200 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center shadow-2xl sm:rounded-3xl sm:p-7"
                 >
-                  <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
-                    <AlertCircle className="h-7 w-7" />
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-100 bg-rose-50 text-rose-600">
+                    <AlertCircle className="h-6 w-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                  <h3 className="mb-1.5 text-lg font-bold text-[#0f172a]">
                     {confirmAction.title}
                   </h3>
-                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                  <p className="mb-6 text-sm font-medium leading-relaxed text-slate-500">
                     {confirmAction.message}
                   </p>
-                  <div className="flex gap-3 w-full">
+                  <div className="flex w-full gap-2.5">
                     <button
                       type="button"
                       onClick={() => setConfirmAction(null)}
-                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                      className="min-h-[44px] flex-1 rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       Cancel
                     </button>
@@ -3003,7 +3241,7 @@ export default function StandardProjects({
                         confirmAction.action();
                         setConfirmAction(null);
                       }}
-                      className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm"
+                      className="min-h-[44px] flex-1 rounded-full bg-rose-600 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700"
                     >
                       Confirm
                     </button>
@@ -3024,36 +3262,36 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                className="fixed inset-0 z-[10010] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 10 }}
+                  initial={{ scale: 0.96, y: 12 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 10 }}
-                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                  exit={{ scale: 0.96, y: 12 }}
+                  className="relative flex w-full max-w-sm flex-col items-center rounded-t-3xl border border-slate-200 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center shadow-2xl sm:rounded-3xl sm:p-7"
                 >
-                  <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
-                    <AlertCircle className="h-7 w-7" />
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-100 bg-rose-50 text-rose-600">
+                    <AlertCircle className="h-6 w-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                  <h3 className="mb-1.5 text-lg font-bold text-[#0f172a]">
                     Unsaved Changes
                   </h3>
-                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                  <p className="mb-6 text-sm font-medium leading-relaxed text-slate-500">
                     You have unsaved changes. Are you sure you want to discard
                     them and close?
                   </p>
-                  <div className="flex gap-3 w-full">
+                  <div className="flex w-full gap-2.5">
                     <button
                       type="button"
                       onClick={() => setShowDiscardPrompt(false)}
-                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                      className="min-h-[44px] flex-1 rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={executeClose}
-                      className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm"
+                      className="min-h-[44px] flex-1 rounded-full bg-rose-600 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700"
                     >
                       Discard
                     </button>
@@ -3074,32 +3312,32 @@ export default function StandardProjects({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                className="fixed inset-0 z-[10010] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ scale: 0.95, y: 10 }}
+                  initial={{ scale: 0.96, y: 12 }}
                   animate={{ scale: 1, y: 0 }}
-                  exit={{ scale: 0.95, y: 10 }}
-                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                  exit={{ scale: 0.96, y: 12 }}
+                  className="relative flex w-full max-w-sm flex-col items-center rounded-t-3xl border border-slate-200 bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center shadow-2xl sm:rounded-3xl sm:p-7"
                 >
-                  <div className="h-14 w-14 rounded-full bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mb-5">
-                    <ListTodo className="h-7 w-7" />
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a]">
+                    <ListTodo className="h-6 w-6" />
                   </div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                  <h3 className="mb-1.5 text-lg font-bold text-[#0f172a]">
                     Update via Timeline
                   </h3>
-                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                  <p className="mb-6 text-sm font-medium leading-relaxed text-slate-500">
                     Task completion must be recorded directly in{" "}
-                    <strong>
+                    <strong className="text-[#0f172a]">
                       {getAvatar(taskRedirectPrompt.assignee_id)?.name}
                     </strong>
                     's personal timeline to ensure accurate activity logging.
                   </p>
-                  <div className="flex gap-3 w-full">
+                  <div className="flex w-full gap-2.5">
                     <button
                       type="button"
                       onClick={() => setTaskRedirectPrompt(null)}
-                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                      className="min-h-[44px] flex-1 rounded-full border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       Cancel
                     </button>
@@ -3110,7 +3348,7 @@ export default function StandardProjects({
                         setTimelineModalEmpId(taskRedirectPrompt.assignee_id);
                         setTaskRedirectPrompt(null);
                       }}
-                      className="flex-1 h-10 rounded-md bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700 transition-colors shadow-sm"
+                      className="min-h-[44px] flex-1 rounded-full bg-[#1f2f7a] text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e]"
                     >
                       Go To Timeline
                     </button>

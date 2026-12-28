@@ -17,7 +17,6 @@ import {
   Download,
   BarChart3,
   Calendar,
-  Filter,
   Clock,
   Edit2,
   Trash2,
@@ -26,10 +25,25 @@ import {
   ExternalLink,
   Briefcase,
   Lock,
+  SlidersHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { getSubtreeCompanyIds, useAuthStore } from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
 import { supabase } from "../../supabase";
+
+const inputCls =
+  "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-[#0f172a] outline-none transition sm:text-sm focus:border-[#1f2f7a] focus:ring-4 focus:ring-blue-900/10";
+const selectPillCls =
+  "min-h-[42px] sm:min-h-[40px] rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
+const btnPrimary =
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none";
+const btnSecondary =
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50";
+const hideScrollbar =
+  "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
+const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
 export default function FinancePage() {
   const navigate = useNavigate();
@@ -53,7 +67,6 @@ export default function FinancePage() {
 
   const currentCompanyId = isAdmin ? activeWorkspace || "" : companyId;
 
-  // Parent Company 'head' rolls down only to companies with allow_head_finance !== false
   const headSubtreeIds = useMemo<number[]>(() => {
     if (!isHead || !currentCompanyId) return [];
     return getSubtreeCompanyIds(companies, Number(currentCompanyId));
@@ -109,6 +122,7 @@ export default function FinancePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCompanyId, setFilterCompanyId] = useState<string>("all");
   const [expenseStatusFilter, setExpenseStatusFilter] = useState<string>("all");
+  const [showFiltersMobile, setShowFiltersMobile] = useState(false);
 
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
@@ -146,8 +160,6 @@ export default function FinancePage() {
     due_date: "",
   });
 
-  // Strictly scope data so group-wide read-only invoices held by a finance-company head
-  // never mix into company P&L totals or expenses/payroll.
   const getFilteredData = (dataArray: any[]) => {
     const allowedSet = new Set(allowedFinanceCompanyIds);
     return dataArray.filter((item) => {
@@ -364,11 +376,11 @@ export default function FinancePage() {
 
   if (!canViewFinance) {
     return (
-      <div className="max-w-lg mx-auto my-20 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+      <div className="mx-auto my-12 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:my-20 sm:p-8">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eff5ff] text-[#1f2f7a]">
           <Lock className="h-5 w-5" />
         </div>
-        <h2 className="text-lg font-bold text-slate-900">
+        <h2 className="text-lg font-bold text-[#0f172a]">
           Financial Access Restricted
         </h2>
         <p className="mt-2 text-sm text-slate-500">
@@ -392,6 +404,19 @@ export default function FinancePage() {
     0
   );
   const netProfit = totalMoneyIn - totalEmployeePayouts - totalOverhead;
+
+  const activeScopeCompany =
+    filterCompanyId !== "all"
+      ? companies.find((c: any) => c.id?.toString() === filterCompanyId)
+      : activeWorkspace
+      ? companies.find((c: any) => c.id?.toString() === String(activeWorkspace))
+      : null;
+
+  const scopeEyebrow = activeScopeCompany?.name
+    ? activeScopeCompany.name.toUpperCase()
+    : isAdmin
+    ? "ZAC HOLDINGS · FINANCE"
+    : "AUTHORIZED FINANCE";
 
   const handleViewInvoice = (invoiceId: number) => {
     const currentProjectId = selectedProjectDetails?.id;
@@ -479,7 +504,11 @@ export default function FinancePage() {
   };
 
   const handleSaveExpense = async () => {
-    if (!expenseForm.company_id || expenseForm.amount <= 0 || !expenseForm.description.trim()) {
+    if (
+      !expenseForm.company_id ||
+      expenseForm.amount <= 0 ||
+      !expenseForm.description.trim()
+    ) {
       return alert("Fill required fields.");
     }
     const targetCompId = parseInt(expenseForm.company_id, 10);
@@ -574,6 +603,10 @@ export default function FinancePage() {
       (e: any) => e.status?.toLowerCase() === expenseStatusFilter.toLowerCase()
     );
   }
+
+  const activeFilterCount =
+    Number(canFilterByCompany && filterCompanyId !== "all") +
+    Number(activeTab === "expenses" && expenseStatusFilter !== "all");
 
   const getProjectClientInfo = (proj: any) => {
     if (proj.customer_id) {
@@ -706,115 +739,114 @@ export default function FinancePage() {
     const clientInfo = getProjectClientInfo(project);
 
     return (
-      <div
+      <article
         key={project.id}
         onClick={() => setSelectedProjectDetails(project)}
-        className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md hover:border-gray-300 transition-all group cursor-pointer"
+        className="group cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 hover:shadow-md sm:p-5"
       >
-        <div className="flex justify-between items-start mb-4 border-b border-gray-100 pb-3">
-          <div className="min-w-0 pr-2">
-            <div className="flex items-center gap-1.5 mb-1 print:hidden">
-              <div
+        <div className="mb-3.5 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex flex-wrap items-center gap-1.5 print:hidden">
+              <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   project.status === "Completed" || project.is_archived
-                    ? "bg-gray-400"
-                    : "bg-green-500"
+                    ? "bg-slate-400"
+                    : "bg-emerald-500"
                 }`}
-              ></div>
-              <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest">
+              />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 {project.status}
               </span>
               {project.is_archived && (
-                <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-600">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-600">
                   Archived
                 </span>
               )}
             </div>
-            <h3 className="text-[15px] font-bold text-gray-900 group-hover:text-blue-600 truncate transition-colors">
+            <h3 className="truncate text-base font-bold text-[#0f172a] transition-colors group-hover:text-[#1f2f7a]">
               {project.name}
             </h3>
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mt-1.5 truncate">
-              {companies.find((c: any) => c.id === project.company_id)?.name} •{" "}
+            <p className="mt-1 truncate text-[11px] font-semibold text-slate-500">
+              {companies.find((c: any) => c.id === project.company_id)?.name} ·{" "}
               {clientInfo.name}
             </p>
           </div>
           <span
-            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-widest shrink-0 ${
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
               pProfit >= 0
-                ? "bg-green-50 text-green-700"
-                : "bg-red-50 text-red-700"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-rose-200 bg-rose-50 text-rose-700"
             }`}
           >
             {pProfit >= 0 ? "Profit" : "Deficit"}
           </span>
         </div>
 
-        <div className="flex justify-between items-center gap-2">
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-1 truncate">
+        <div className="grid grid-cols-3 divide-x divide-slate-100 tabular-nums">
+          <div className="min-w-0 pr-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Income
             </p>
-            <p className="text-sm sm:text-base font-bold text-gray-900 truncate">
-              ₹{pMoneyIn.toLocaleString()}
+            <p className="mt-1 truncate text-sm font-bold text-[#0f172a] sm:text-base">
+              {money(pMoneyIn)}
             </p>
           </div>
-          <div className="flex-1 min-w-0 border-l border-gray-200 pl-4">
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-1 truncate">
+          <div className="min-w-0 px-2.5 sm:px-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Expenses
             </p>
-            <p className="text-sm sm:text-base font-bold text-gray-900 truncate">
-              ₹{pMoneyOut.toLocaleString()}
+            <p className="mt-1 truncate text-sm font-bold text-[#0f172a] sm:text-base">
+              {money(pMoneyOut)}
             </p>
           </div>
           <div
-            className={`flex-1 min-w-0 border-l border-gray-200 pl-4 ${
-              pProfit >= 0 ? "text-green-600" : "text-red-600"
+            className={`min-w-0 pl-2.5 sm:pl-3.5 ${
+              pProfit >= 0 ? "text-emerald-700" : "text-rose-700"
             }`}
           >
-            <p className="text-[10px] font-semibold uppercase tracking-widest mb-1 opacity-80 truncate">
+            <p className="text-[10px] font-bold uppercase tracking-wider opacity-75">
               Profit
             </p>
-            <p className="text-sm sm:text-base font-bold truncate">
-              ₹{pProfit.toLocaleString()}
+            <p className="mt-1 truncate text-sm font-bold sm:text-base">
+              {money(pProfit)}
             </p>
           </div>
         </div>
-      </div>
+      </article>
     );
   };
 
   return (
     <>
-      <div className="max-w-[1200px] mx-auto space-y-8 animate-in fade-in duration-700 pb-12 relative z-0 print:hidden">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+      <div className="relative z-0 mx-auto max-w-[1400px] space-y-5 pb-20 text-[#0f172a] animate-in fade-in duration-500 sm:space-y-6 sm:pb-12 print:hidden">
+        {/* Header */}
+        <header className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">
-              Finance Workspace
+            <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb] sm:text-[11px]">
+              {scopeEyebrow}
+            </span>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0f172a] sm:mt-2.5 sm:text-[38px] sm:leading-none">
+              Finance.
             </h1>
-            <p className="text-sm font-medium text-gray-500 mt-1">
-              Track comprehensive project income, team payroll, and operational
-              expenses.
+            <p className="mt-1 hidden text-sm font-medium text-slate-500 sm:block">
+              Track project income, team payroll, operational expenses, and P&amp;L.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
+              type="button"
               onClick={handleOpenReport}
-              className="h-10 bg-gray-900 hover:bg-gray-800 text-white px-5 rounded-lg text-sm font-medium flex items-center shadow-sm transition-all"
+              className={`${btnPrimary} w-full sm:w-auto`}
             >
-              <BarChart3 className="h-4 w-4 mr-2" /> Financial Report
+              <BarChart3 className="h-4 w-4" /> Financial Report
             </button>
             {canFilterByCompany && (
               <select
+                aria-label="Filter finance by subsidiary"
                 value={filterCompanyId}
                 onChange={(e) => setFilterCompanyId(e.target.value)}
-                className="w-full sm:w-64 h-10 rounded-lg bg-white border border-gray-200 px-3 text-sm font-medium text-gray-700 outline-none cursor-pointer hover:bg-gray-50 transition-colors shadow-sm appearance-none"
-                style={{
-                  backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236b7280%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')`,
-                  backgroundRepeat: "no-repeat",
-                  backgroundPosition: "right 12px center",
-                  backgroundSize: "14px",
-                }}
+                className={`${selectPillCls} hidden lg:block lg:w-60 !bg-white`}
               >
                 <option value="all">
                   {isAdmin
@@ -830,137 +862,250 @@ export default function FinancePage() {
               </select>
             )}
           </div>
-        </div>
+        </header>
 
-        <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-            <div className="h-10 w-10 bg-green-50 rounded-lg flex items-center justify-center mb-4">
-              <TrendingUp className="h-5 w-5 text-green-600" />
+        {/* KPI Strip */}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50">
+              <TrendingUp className="h-5 w-5 text-emerald-700" />
             </div>
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-1 truncate">
+            <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">
               Total Income
             </p>
-            <p className="text-2xl font-bold text-gray-900 truncate">
-              ₹{totalMoneyIn.toLocaleString()}
+            <p className="mt-1 truncate text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
+              {money(totalMoneyIn)}
             </p>
           </div>
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-            <div className="h-10 w-10 bg-blue-50 rounded-lg flex items-center justify-center mb-4">
-              <Wallet className="h-5 w-5 text-blue-600" />
+
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff]">
+              <Wallet className="h-5 w-5 text-[#1f2f7a]" />
             </div>
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-1 truncate">
+            <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">
               Total Payroll
             </p>
-            <p className="text-2xl font-bold text-gray-900 truncate">
-              ₹{totalEmployeePayouts.toLocaleString()}
+            <p className="mt-1 truncate text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
+              {money(totalEmployeePayouts)}
             </p>
           </div>
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
-            <div className="h-10 w-10 bg-gray-100 rounded-lg flex items-center justify-center mb-4">
-              <Receipt className="h-5 w-5 text-gray-600" />
+
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-[#f8fafc]">
+              <Receipt className="h-5 w-5 text-slate-600" />
             </div>
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mb-1 truncate">
-              Operational Expenses
+            <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">
+              Operational OpEx
             </p>
-            <p className="text-2xl font-bold text-gray-900 truncate">
-              ₹{totalOverhead.toLocaleString()}
+            <p className="mt-1 truncate text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
+              {money(totalOverhead)}
             </p>
           </div>
+
           <div
-            className={`p-5 rounded-xl border shadow-sm flex flex-col justify-between ${
+            className={`flex flex-col justify-between rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5 ${
               netProfit >= 0
-                ? "bg-gray-900 border-gray-800"
-                : "bg-red-50 border-red-200"
+                ? "border-[#142352] bg-[#142352]"
+                : "border-rose-200 bg-rose-50"
             }`}
           >
             <div
-              className={`h-10 w-10 rounded-lg flex items-center justify-center mb-4 ${
-                netProfit >= 0 ? "bg-white/10" : "bg-red-100"
+              className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${
+                netProfit >= 0 ? "bg-white/10" : "bg-rose-100"
               }`}
             >
               <Building2
                 className={`h-5 w-5 ${
-                  netProfit >= 0 ? "text-white" : "text-red-600"
+                  netProfit >= 0 ? "text-white" : "text-rose-700"
                 }`}
               />
             </div>
             <p
-              className={`text-[10px] font-semibold uppercase tracking-widest mb-1 truncate ${
-                netProfit >= 0 ? "text-gray-300" : "text-red-600"
+              className={`truncate text-[10px] font-bold uppercase tracking-wider sm:text-[11px] ${
+                netProfit >= 0 ? "text-blue-200" : "text-rose-700"
               }`}
             >
               Net Profit
             </p>
             <p
-              className={`text-2xl font-bold truncate ${
-                netProfit >= 0 ? "text-white" : "text-red-700"
+              className={`mt-1 truncate text-xl font-bold tabular-nums sm:text-2xl ${
+                netProfit >= 0 ? "text-white" : "text-rose-800"
               }`}
             >
-              ₹{netProfit.toLocaleString()}
+              {money(netProfit)}
             </p>
           </div>
         </div>
 
-        <div className="flex gap-6 border-b border-gray-200 overflow-x-auto max-sm:[&::-webkit-scrollbar]:hidden">
-          <button
-            onClick={() => setActiveTab("active_projects")}
-            className={`pb-3 text-sm font-semibold transition-all border-b-2 whitespace-nowrap ${
-              activeTab === "active_projects"
-                ? "border-gray-900 text-gray-900"
-                : "border-transparent text-gray-500 hover:text-gray-900"
-            }`}
-          >
-            Active Projects
-          </button>
-          <button
-            onClick={() => setActiveTab("completed_projects")}
-            className={`pb-3 text-sm font-semibold transition-all border-b-2 whitespace-nowrap ${
-              activeTab === "completed_projects"
-                ? "border-gray-900 text-gray-900"
-                : "border-transparent text-gray-500 hover:text-gray-900"
-            }`}
-          >
-            Completed & Archived
-          </button>
-          <button
-            onClick={() => setActiveTab("expenses")}
-            className={`pb-3 text-sm font-semibold transition-all border-b-2 whitespace-nowrap ${
-              activeTab === "expenses"
-                ? "border-gray-900 text-gray-900"
-                : "border-transparent text-gray-500 hover:text-gray-900"
-            }`}
-          >
-            Operational Expenses
-          </button>
+        {/* Underline Tabs */}
+        <div
+          className={`flex gap-6 overflow-x-auto border-b border-slate-200 ${hideScrollbar}`}
+        >
+          {(
+            [
+              {
+                id: "active_projects",
+                label: "Active Projects",
+                count: activeProjects.length,
+              },
+              {
+                id: "completed_projects",
+                label: "Completed & Archived",
+                count: completedProjects.length,
+              },
+              {
+                id: "expenses",
+                label: "Operational Expenses",
+                count: globalExpenses.length,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap pb-3 text-sm font-bold transition ${
+                  active
+                    ? "text-[#142352]"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    active
+                      ? "bg-[#eff5ff] text-[#1d4ed8]"
+                      : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-[#1f2f7a]"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-sm flex">
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              type="text"
-              placeholder={
-                activeTab === "expenses"
-                  ? "Search expenses by description or category..."
-                  : "Search projects..."
-              }
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-10 pl-10 pr-4 rounded-md border-none text-sm font-medium outline-none bg-transparent focus:ring-0 placeholder:text-gray-400"
-            />
+        {/* Search & Mobile Filter Bar */}
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center gap-2">
+            <div className="relative flex min-w-0 flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                aria-label="Search finance records"
+                placeholder={
+                  activeTab === "expenses"
+                    ? "Search expenses by description or category..."
+                    : "Search projects..."
+                }
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl bg-transparent pl-9 pr-9 text-base font-medium text-[#0f172a] placeholder:text-slate-400 outline-none sm:text-sm"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {(canFilterByCompany || activeTab === "expenses") && (
+              <button
+                type="button"
+                aria-expanded={showFiltersMobile}
+                onClick={() => setShowFiltersMobile((v) => !v)}
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition lg:hidden ${
+                  activeFilterCount > 0
+                    ? "border-[#1f2f7a]/35 bg-[#eff5ff] text-[#142352]"
+                    : "border-slate-200 bg-[#f8fafc] text-slate-700"
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1f2f7a] px-1 text-[10px] font-bold text-white tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
+
+          {showFiltersMobile && (canFilterByCompany || activeTab === "expenses") && (
+            <div className="mt-2 grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2 lg:hidden">
+              {canFilterByCompany && (
+                <select
+                  aria-label="Filter by subsidiary"
+                  value={filterCompanyId}
+                  onChange={(e) => setFilterCompanyId(e.target.value)}
+                  className={selectPillCls}
+                >
+                  <option value="all">
+                    {isAdmin ? "All Subsidiaries" : "All Divisions"}
+                  </option>
+                  {financeCompanies.map((c: any) => (
+                    <option key={c.id} value={c.id.toString()}>
+                      {c.name}
+                      {c.status === "on_hold" ? " (On Hold)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeTab === "expenses" && (
+                <select
+                  aria-label="Filter expenses by status"
+                  value={expenseStatusFilter}
+                  onChange={(e) => setExpenseStatusFilter(e.target.value)}
+                  className={selectPillCls}
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="completed">Completed</option>
+                  <option value="pending">Pending</option>
+                  <option value="due">Due</option>
+                </select>
+              )}
+
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterCompanyId("all");
+                    setExpenseStatusFilter("all");
+                  }}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 sm:col-span-2"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Reset filters
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
+        {/* Active Projects */}
         {activeTab === "active_projects" && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             {activeProjects.length === 0 ? (
-              <div className="h-40 border border-gray-200 border-dashed rounded-xl flex items-center justify-center text-gray-500 bg-gray-50">
-                <p className="text-xs font-semibold uppercase tracking-widest">
+              <div className="flex h-40 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-slate-500">
+                <p className="text-xs font-bold uppercase tracking-wider">
                   No Active Projects Found
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {activeProjects.map((project: any) =>
                   renderProjectCard(project)
                 )}
@@ -969,16 +1114,17 @@ export default function FinancePage() {
           </div>
         )}
 
+        {/* Completed & Archived Projects */}
         {activeTab === "completed_projects" && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             {completedProjects.length === 0 ? (
-              <div className="h-40 border border-gray-200 border-dashed rounded-xl flex items-center justify-center text-gray-500 bg-gray-50">
-                <p className="text-xs font-semibold uppercase tracking-widest">
+              <div className="flex h-40 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-slate-500">
+                <p className="text-xs font-bold uppercase tracking-wider">
                   No Completed or Archived Projects Found
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {completedProjects.map((project: any) =>
                   renderProjectCard(project)
                 )}
@@ -987,15 +1133,16 @@ export default function FinancePage() {
           </div>
         )}
 
+        {/* Operational Expenses */}
         {activeTab === "expenses" && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Filter className="h-4 w-4 text-gray-400" />
+          <div className="space-y-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="hidden items-center gap-2.5 lg:flex">
                 <select
+                  aria-label="Filter expenses by status"
                   value={expenseStatusFilter}
                   onChange={(e) => setExpenseStatusFilter(e.target.value)}
-                  className="h-10 border border-gray-200 rounded-md px-3 text-sm font-medium text-gray-700 outline-none focus:border-blue-500"
+                  className={`${selectPillCls} !bg-white`}
                 >
                   <option value="all">All Statuses</option>
                   <option value="completed">Completed</option>
@@ -1003,44 +1150,140 @@ export default function FinancePage() {
                   <option value="due">Due</option>
                 </select>
               </div>
+
               {expenseTargetCompanies.length > 0 && (
                 <button
+                  type="button"
                   onClick={handleOpenNewExpense}
-                  className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm px-5 py-2.5 rounded-md text-sm font-medium flex items-center justify-center transition-colors"
+                  className={`${btnPrimary} w-full sm:w-auto sm:ml-auto`}
                 >
-                  <Plus className="h-4 w-4 mr-2" /> Add Expense
+                  <Plus className="h-4 w-4" /> Add Expense
                 </button>
               )}
             </div>
 
-            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-              <div className="overflow-x-auto max-sm:[&::-webkit-scrollbar]:hidden">
-                <table className="w-full text-left text-sm min-w-[600px]">
-                  <thead className="bg-gray-50 border-b border-gray-200">
+            {/* Mobile Expense Cards */}
+            <div className="space-y-3 md:hidden">
+              {visibleExpenses.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm italic text-slate-500">
+                  No expenses match your filters.
+                </div>
+              ) : (
+                visibleExpenses.map((exp: any) => {
+                  const statusLower = (exp.status || "completed").toLowerCase();
+                  const projName = exp.project_id
+                    ? projects.find((p: any) => p.id === exp.project_id)?.name
+                    : "General Overhead";
+                  return (
+                    <article
+                      key={exp.id}
+                      className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="break-words text-sm font-bold text-[#0f172a]">
+                            {exp.description}
+                          </h3>
+                          <p className="mt-1 text-xs font-medium text-slate-500">
+                            {exp.category} · {projName}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-base font-black tabular-nums text-[#0f172a]">
+                          {money(parseFloat(exp.amount || 0))}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                              statusLower === "completed"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : statusLower === "due"
+                                ? "border-rose-200 bg-rose-50 text-rose-700"
+                                : "border-amber-200 bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {exp.status || "Completed"}
+                          </span>
+                          <span className="text-[11px] font-medium tabular-nums text-slate-500">
+                            {exp.expense_date
+                              ? new Date(exp.expense_date).toLocaleDateString(
+                                  "en-IN",
+                                  { day: "numeric", month: "short" }
+                                )
+                              : ""}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {statusLower !== "completed" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCompletingExpense(exp);
+                                setCompletionDate(today);
+                              }}
+                              className="min-h-[34px] rounded-full border border-slate-200 bg-[#f8fafc] px-3 text-[11px] font-bold text-[#142352] hover:bg-slate-100"
+                            >
+                              Mark Paid
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleEditExpense(exp)}
+                            aria-label="Edit expense"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-[#1f2f7a]"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteExpense(exp.id)}
+                              aria-label="Delete expense"
+                              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Expense Table */}
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[650px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-[#f8fafc]">
                     <tr>
-                      <th className="px-6 py-4 font-semibold text-gray-500 uppercase tracking-wider text-xs whitespace-nowrap">
-                        Date & Details
+                      <th className="px-6 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Date &amp; Details
                       </th>
-                      <th className="px-6 py-4 font-semibold text-gray-500 uppercase tracking-wider text-xs whitespace-nowrap">
+                      <th className="px-6 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         Category / Project
                       </th>
-                      <th className="px-6 py-4 font-semibold text-gray-500 uppercase tracking-wider text-xs whitespace-nowrap">
-                        Status & Due
+                      <th className="px-6 py-3.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Status &amp; Due
                       </th>
-                      <th className="px-6 py-4 font-semibold text-gray-500 uppercase tracking-wider text-xs text-right whitespace-nowrap">
+                      <th className="px-6 py-3.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         Amount
                       </th>
-                      <th className="px-6 py-4 font-semibold text-gray-500 uppercase tracking-wider text-xs text-right whitespace-nowrap">
+                      <th className="px-6 py-3.5 text-right text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         Actions
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-slate-100">
                     {visibleExpenses.length === 0 ? (
                       <tr>
                         <td
                           colSpan={5}
-                          className="px-6 py-10 text-center text-gray-500 italic"
+                          className="px-6 py-10 text-center italic text-slate-500"
                         >
                           No expenses match your filters.
                         </td>
@@ -1049,25 +1292,30 @@ export default function FinancePage() {
                       visibleExpenses.map((exp: any) => (
                         <tr
                           key={exp.id}
-                          className="hover:bg-gray-50 transition-colors group"
+                          className="group transition-colors hover:bg-[#f8fafc]"
                         >
                           <td className="px-6 py-4">
-                            <p className="font-bold text-gray-900 truncate max-w-[200px]">
+                            <p className="max-w-[220px] truncate font-bold text-[#0f172a]">
                               {exp.description}
                             </p>
-                            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mt-1">
+                            <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 tabular-nums">
                               {exp.expense_date
-                                ? new Date(
-                                    exp.expense_date
-                                  ).toLocaleDateString()
+                                ? new Date(exp.expense_date).toLocaleDateString(
+                                    "en-IN",
+                                    {
+                                      day: "numeric",
+                                      month: "short",
+                                      year: "numeric",
+                                    }
+                                  )
                                 : ""}
                             </p>
                           </td>
                           <td className="px-6 py-4">
-                            <span className="bg-gray-100 border border-gray-200 text-gray-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider block w-max mb-1.5">
+                            <span className="mb-1.5 block w-max rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
                               {exp.category}
                             </span>
-                            <span className="text-xs text-gray-500 font-medium">
+                            <span className="text-xs font-medium text-slate-500">
                               {exp.project_id
                                 ? projects.find(
                                     (p: any) => p.id === exp.project_id
@@ -1076,53 +1324,63 @@ export default function FinancePage() {
                             </span>
                           </td>
                           <td className="px-6 py-4">
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-2.5">
                               <span
-                                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                                   exp.status?.toLowerCase() === "completed"
-                                    ? "bg-green-100 text-green-800"
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                     : exp.status?.toLowerCase() === "due"
-                                    ? "bg-red-100 text-red-800"
-                                    : "bg-amber-100 text-amber-800"
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : "border-amber-200 bg-amber-50 text-amber-800"
                                 }`}
                               >
                                 {exp.status || "Completed"}
                               </span>
                               {exp.status?.toLowerCase() !== "completed" && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     setCompletingExpense(exp);
                                     setCompletionDate(today);
                                   }}
-                                  className="text-[10px] bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-2.5 py-1 rounded font-bold transition-colors shadow-sm"
+                                  className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-[#142352] shadow-xs transition hover:bg-slate-50"
                                 >
                                   Mark Paid
                                 </button>
                               )}
                             </div>
                             {exp.due_date && (
-                              <p className="text-[10px] font-semibold text-gray-500 mt-2 flex items-center gap-1.5">
+                              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-slate-500 tabular-nums">
                                 <Clock className="h-3 w-3" /> Due:{" "}
-                                {new Date(exp.due_date).toLocaleDateString()}
+                                {new Date(exp.due_date).toLocaleDateString(
+                                  "en-IN",
+                                  {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                  }
+                                )}
                               </p>
                             )}
                           </td>
-                          <td className="px-6 py-4 text-right font-bold text-gray-900 text-base">
-                            ₹{parseFloat(exp.amount || 0).toLocaleString()}
+                          <td className="px-6 py-4 text-right text-base font-bold tabular-nums text-[#0f172a]">
+                            {money(parseFloat(exp.amount || 0))}
                           </td>
                           <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                            <div className="flex items-center justify-end gap-1.5">
                               <button
+                                type="button"
                                 onClick={() => handleEditExpense(exp)}
-                                className="p-2 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-md transition-colors"
+                                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-[#1f2f7a]"
                                 title="Edit expense"
                               >
                                 <Edit2 className="h-4 w-4" />
                               </button>
                               {isAdmin && (
                                 <button
-                                  onClick={() => handleDeleteExpense(exp.id)}
-                                  className="p-2 text-gray-500 hover:text-red-600 hover:bg-gray-100 rounded-md transition-colors"
+                                  type="button"
+                                  onClick={() => void handleDeleteExpense(exp.id)}
+                                  className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                                   title="Delete expense"
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -1145,29 +1403,37 @@ export default function FinancePage() {
       {createPortal(
         <AnimatePresence>
           {isExpenseModalOpen && (
-            <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm print:hidden">
+            <div
+              onClick={() => !isSaving && setIsExpenseModalOpen(false)}
+              className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4 print:hidden"
+            >
               <motion.div
-                initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                initial={{ opacity: 0, y: 24, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                className="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col overflow-hidden border border-gray-200"
+                exit={{ opacity: 0, y: 24, scale: 0.98 }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
               >
-                <div className="px-6 py-5 border-b border-gray-200 bg-white flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-gray-900">
+                <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-6 sm:py-5">
+                  <h3 className="text-lg font-bold text-[#0f172a]">
                     {editingExpenseId ? "Edit Expense" : "Add New Expense"}
                   </h3>
                   <button
+                    type="button"
+                    aria-label="Close"
                     onClick={() => setIsExpenseModalOpen(false)}
-                    className="h-8 w-8 bg-white border border-gray-200 rounded flex items-center justify-center text-gray-500 hover:text-gray-900 shadow-sm"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="p-6 space-y-5 overflow-y-auto max-h-[70vh]">
-                  {((isAdmin && !activeWorkspace) ||
-                    expenseTargetCompanies.length > 1) && (
+
+                <div className="max-h-[70dvh] space-y-4 overflow-y-auto p-5 sm:p-6">
+                  {(isAdmin && !activeWorkspace) ||
+                  expenseTargetCompanies.length > 1 ? (
                     <div>
-                      <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                         Company
                       </label>
                       <select
@@ -1179,7 +1445,7 @@ export default function FinancePage() {
                             project_id: "",
                           })
                         }
-                        className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                        className={inputCls}
                       >
                         <option value="" disabled>
                           Select Company...
@@ -1192,9 +1458,10 @@ export default function FinancePage() {
                         ))}
                       </select>
                     </div>
-                  )}
+                  ) : null}
+
                   <div>
-                    <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Project (Optional)
                     </label>
                     <select
@@ -1205,7 +1472,7 @@ export default function FinancePage() {
                           project_id: e.target.value,
                         })
                       }
-                      className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                      className={inputCls}
                     >
                       <option value="">General / Overhead</option>
                       {projects
@@ -1225,8 +1492,9 @@ export default function FinancePage() {
                         ))}
                     </select>
                   </div>
+
                   <div>
-                    <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Category
                     </label>
                     <select
@@ -1237,16 +1505,16 @@ export default function FinancePage() {
                           category: e.target.value,
                         })
                       }
-                      className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                      className={inputCls}
                     >
-                      <option value="Software & Tools">Software & Tools</option>
-                      <option value="Marketing & Ads">Marketing & Ads</option>
-                      <option value="Office & Rent">Office & Rent</option>
+                      <option value="Software & Tools">Software &amp; Tools</option>
+                      <option value="Marketing & Ads">Marketing &amp; Ads</option>
+                      <option value="Office & Rent">Office &amp; Rent</option>
                       <option value="Travel & Logistics">
-                        Travel & Logistics
+                        Travel &amp; Logistics
                       </option>
                       <option value="Hardware & Equipment">
-                        Hardware & Equipment
+                        Hardware &amp; Equipment
                       </option>
                       <option value="Consulting/External">
                         Consulting/External
@@ -1254,8 +1522,9 @@ export default function FinancePage() {
                       <option value="Other">Other Expenses</option>
                     </select>
                   </div>
+
                   <div>
-                    <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Description *
                     </label>
                     <input
@@ -1268,15 +1537,16 @@ export default function FinancePage() {
                         })
                       }
                       placeholder="What was this expense for?"
-                      className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                      className={inputCls}
                     />
                   </div>
+
                   <div>
-                    <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Amount (₹) *
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-medium text-sm">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
                         ₹
                       </span>
                       <input
@@ -1288,13 +1558,14 @@ export default function FinancePage() {
                             amount: parseFloat(e.target.value) || 0,
                           })
                         }
-                        className="w-full h-10 rounded-md border border-gray-300 pl-7 pr-3 text-sm focus:border-blue-500 outline-none"
+                        className={`${inputCls} !pl-8 font-bold tabular-nums`}
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                      <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                         Status
                       </label>
                       <select
@@ -1305,7 +1576,7 @@ export default function FinancePage() {
                             status: e.target.value,
                           })
                         }
-                        className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                        className={inputCls}
                       >
                         <option value="Completed">Completed</option>
                         <option value="Pending">Pending</option>
@@ -1313,7 +1584,7 @@ export default function FinancePage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                         Date / Due Date
                       </label>
                       <input
@@ -1337,22 +1608,25 @@ export default function FinancePage() {
                             });
                           }
                         }}
-                        className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm focus:border-blue-500 outline-none"
+                        className={inputCls}
                       />
                     </div>
                   </div>
                 </div>
-                <div className="p-6 border-t border-gray-200 bg-gray-50 flex justify-end gap-3 shrink-0">
+
+                <div className="flex shrink-0 gap-2.5 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
                   <button
+                    type="button"
                     onClick={() => setIsExpenseModalOpen(false)}
-                    className="rounded-md border border-gray-300 bg-white h-10 px-5 font-semibold text-sm text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                    className={`${btnSecondary} flex-1 sm:flex-none`}
                   >
                     Cancel
                   </button>
                   <button
-                    onClick={handleSaveExpense}
+                    type="button"
+                    onClick={() => void handleSaveExpense()}
                     disabled={isSaving}
-                    className="bg-blue-600 text-white rounded-md h-10 px-6 font-semibold text-sm shadow-sm hover:bg-blue-700 transition-all disabled:opacity-50"
+                    className={`${btnPrimary} flex-1 sm:flex-none`}
                   >
                     {isSaving ? "Saving..." : "Save Expense"}
                   </button>
@@ -1368,51 +1642,59 @@ export default function FinancePage() {
       {createPortal(
         <AnimatePresence>
           {completingExpense && (
-            <div className="fixed inset-0 z-[10000] flex flex-col items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm print:hidden">
+            <div
+              onClick={() => !isSaving && setCompletingExpense(null)}
+              className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4 print:hidden"
+            >
               <motion.div
-                initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                initial={{ opacity: 0, y: 24, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                className="bg-white rounded-xl shadow-2xl w-full max-w-sm flex flex-col overflow-hidden border border-gray-200"
+                exit={{ opacity: 0, y: 24, scale: 0.98 }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
               >
-                <div className="px-6 py-5 border-b border-gray-200 bg-white flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-gray-900">
+                <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-6 sm:py-5">
+                  <h3 className="text-lg font-bold text-[#0f172a]">
                     Mark as Paid
                   </h3>
                   <button
+                    type="button"
                     onClick={() => setCompletingExpense(null)}
-                    className="h-8 w-8 bg-white border border-gray-200 rounded flex items-center justify-center text-gray-500 hover:text-gray-900 shadow-sm"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="p-6 space-y-5">
-                  <p className="text-sm text-gray-600">
-                    Please provide the exact date this expense was cleared.
+                <div className="space-y-4 p-5 sm:p-6">
+                  <p className="text-sm text-slate-600">
+                    Confirm the exact date this expense was cleared.
                   </p>
                   <div>
-                    <label className="text-sm font-semibold text-gray-700 block mb-1.5">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Completion Date *
                     </label>
                     <input
                       type="date"
                       value={completionDate}
                       onChange={(e) => setCompletionDate(e.target.value)}
-                      className="w-full h-10 rounded-md border border-gray-300 px-3 text-sm outline-none focus:border-blue-500"
+                      className={inputCls}
                     />
                   </div>
                 </div>
-                <div className="p-6 border-t border-gray-200 bg-gray-50 flex justify-end gap-3 shrink-0">
+                <div className="flex gap-2.5 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
                   <button
+                    type="button"
                     onClick={() => setCompletingExpense(null)}
-                    className="rounded-md border border-gray-300 bg-white h-10 px-5 font-semibold text-sm text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+                    className={`${btnSecondary} flex-1 sm:flex-none`}
                   >
                     Cancel
                   </button>
                   <button
-                    onClick={handleMarkCompleted}
+                    type="button"
+                    onClick={() => void handleMarkCompleted()}
                     disabled={isSaving || !completionDate}
-                    className="bg-blue-600 text-white rounded-md h-10 px-6 font-semibold text-sm shadow-sm hover:bg-blue-700 transition-all disabled:opacity-50"
+                    className={`${btnPrimary} flex-1 sm:flex-none`}
                   >
                     {isSaving ? "Saving..." : "Confirm"}
                   </button>
@@ -1428,35 +1710,44 @@ export default function FinancePage() {
       {createPortal(
         <AnimatePresence>
           {selectedProjectDetails && (
-            <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center sm:p-4 bg-gray-900/50 backdrop-blur-sm print:hidden">
+            <div
+              onClick={() => setSelectedProjectDetails(null)}
+              className="fixed inset-0 z-[9999] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4 print:hidden"
+            >
               <motion.div
-                initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                initial={{ opacity: 0, y: 24, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                className="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden border border-gray-200"
+                exit={{ opacity: 0, y: 24, scale: 0.98 }}
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-3xl"
               >
-                <div className="px-8 py-6 border-b border-gray-200 bg-white shrink-0">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-4 sm:px-8 sm:py-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="inline-block rounded-full bg-[#eff5ff] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
                         Financial Details
                       </span>
-                      <h3 className="text-2xl font-bold text-gray-900 mt-2 truncate">
+                      <h3 className="mt-1.5 truncate text-xl font-bold text-[#0f172a] sm:text-2xl">
                         {selectedProjectDetails.name}
                       </h3>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex shrink-0 items-center gap-2">
                       <button
+                        type="button"
                         onClick={() =>
                           handleViewProjectWorkspace(selectedProjectDetails.id)
                         }
-                        className="h-10 px-4 bg-white text-gray-700 hover:bg-gray-50 border border-gray-300 rounded-md flex items-center justify-center text-xs font-bold uppercase tracking-wider shadow-sm transition-colors print:hidden"
+                        className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-[#142352] shadow-xs transition hover:bg-slate-50"
                       >
-                        Workspace <ExternalLink className="h-4 w-4 ml-2" />
+                        <span className="hidden sm:inline">Workspace</span>
+                        <ExternalLink className="h-4 w-4 sm:ml-1.5" />
                       </button>
                       <button
+                        type="button"
+                        aria-label="Close details"
                         onClick={() => setSelectedProjectDetails(null)}
-                        className="h-10 w-10 bg-white border border-gray-300 rounded-md flex items-center justify-center text-gray-500 hover:text-gray-900 shadow-sm"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -1464,7 +1755,7 @@ export default function FinancePage() {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-8 bg-gray-50 space-y-8">
+                <div className="flex-1 space-y-6 overflow-y-auto bg-[#f8fafc] p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:space-y-8 sm:p-8">
                   {(() => {
                     const pInvoices = globalInvoices.filter(
                       (i: any) => i.project_id === selectedProjectDetails.id
@@ -1497,56 +1788,56 @@ export default function FinancePage() {
 
                     return (
                       <>
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm flex flex-col justify-center print:break-inside-avoid">
-                            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-2">
+                        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:gap-6">
+                          <div className="flex flex-col justify-center rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                            <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                               Project Expected Value
                             </h4>
-                            <p className="text-4xl font-bold text-gray-900 tracking-tight">
-                              ₹{pExpected.toLocaleString()}
+                            <p className="text-3xl font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-4xl">
+                              {money(pExpected)}
                             </p>
                           </div>
 
-                          <div className="lg:col-span-2 bg-white border border-gray-200 rounded-xl p-6 shadow-sm print:break-inside-avoid">
-                            <div className="flex justify-between items-end mb-5">
+                          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-2 sm:p-6">
+                            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                               <div>
-                                <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">
-                                  Profit Margin & Projected Burn
+                                <h4 className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                  Profit Margin &amp; Projected Burn
                                 </h4>
-                                <div className="flex items-center gap-4 mt-2">
+                                <div className="mt-1.5 flex flex-wrap items-center gap-3">
                                   <span
-                                    className={`text-3xl font-bold ${
+                                    className={`text-2xl font-bold tabular-nums sm:text-3xl ${
                                       pGrossMargin < 0
-                                        ? "text-red-600"
-                                        : "text-green-600"
+                                        ? "text-rose-700"
+                                        : "text-emerald-700"
                                     }`}
                                   >
-                                    ₹{pGrossMargin.toLocaleString()}
+                                    {money(pGrossMargin)}
                                   </span>
                                   <span
-                                    className={`px-3 py-1 rounded-md text-xs font-bold uppercase tracking-wider border ${
+                                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
                                       pGrossMargin < 0
-                                        ? "bg-red-50 text-red-700 border-red-200"
-                                        : "bg-green-50 text-green-700 border-green-200"
+                                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
                                     }`}
                                   >
                                     {pMarginPercent}% Margin
                                   </span>
                                 </div>
                               </div>
-                              <div className="text-right">
-                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">
-                                  Total Costs (Team + OpEx)
+                              <div className="sm:text-right">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                  Total Costs
                                 </p>
-                                <p className="text-xl font-bold text-gray-900">
-                                  ₹{pTotalOut.toLocaleString()}
+                                <p className="text-lg font-bold tabular-nums text-[#0f172a]">
+                                  {money(pTotalOut)}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden flex border border-gray-200">
+                            <div className="flex h-2.5 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100">
                               <div
-                                className="h-full bg-blue-600 transition-all"
+                                className="h-full bg-[#1f2f7a] transition-all"
                                 style={{
                                   width: `${
                                     pExpected > 0
@@ -1556,13 +1847,10 @@ export default function FinancePage() {
                                         )
                                       : 0
                                   }%`,
-                                  WebkitPrintColorAdjust: "exact",
-                                  printColorAdjust: "exact",
                                 }}
-                                title="Team Allocations"
-                              ></div>
+                              />
                               <div
-                                className="h-full bg-gray-500 transition-all"
+                                className="h-full bg-slate-500 transition-all"
                                 style={{
                                   width: `${
                                     pExpected > 0
@@ -1572,45 +1860,30 @@ export default function FinancePage() {
                                         )
                                       : 0
                                   }%`,
-                                  WebkitPrintColorAdjust: "exact",
-                                  printColorAdjust: "exact",
                                 }}
-                                title="Operational Expenses"
-                              ></div>
+                              />
                             </div>
-                            <div className="flex gap-6 mt-4 text-[10px] font-bold uppercase tracking-widest text-gray-600">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className="h-2.5 w-2.5 rounded-full bg-blue-600"
-                                  style={{
-                                    WebkitPrintColorAdjust: "exact",
-                                    printColorAdjust: "exact",
-                                  }}
-                                ></div>{" "}
-                                Team (₹{pPayroll.toLocaleString()})
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className="h-2.5 w-2.5 rounded-full bg-gray-500"
-                                  style={{
-                                    WebkitPrintColorAdjust: "exact",
-                                    printColorAdjust: "exact",
-                                  }}
-                                ></div>{" "}
-                                OpEx (₹{pOpEx.toLocaleString()})
-                              </div>
+                            <div className="mt-3 flex flex-wrap gap-5 text-[11px] font-bold uppercase tracking-wider text-slate-600 tabular-nums">
+                              <span className="flex items-center gap-1.5">
+                                <span className="h-2.5 w-2.5 rounded-full bg-[#1f2f7a]" />
+                                Team ({money(pPayroll)})
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="h-2.5 w-2.5 rounded-full bg-slate-500" />
+                                OpEx ({money(pOpEx)})
+                              </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
-                          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm print:break-inside-avoid">
-                            <h4 className="text-sm font-bold text-gray-900 border-b border-gray-100 pb-3 mb-4 flex items-center gap-2">
-                              <FileText className="h-4 w-4 text-blue-500" />{" "}
+                        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:gap-6">
+                          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                            <h4 className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#0f172a]">
+                              <FileText className="h-4 w-4 text-[#1f2f7a]" />{" "}
                               Invoices
                             </h4>
                             {pInvoices.length === 0 ? (
-                              <p className="text-sm italic text-gray-500">
+                              <p className="text-sm italic text-slate-500">
                                 No invoices generated.
                               </p>
                             ) : (
@@ -1618,46 +1891,41 @@ export default function FinancePage() {
                                 {pInvoices.map((inv: any) => (
                                   <div
                                     key={inv.id}
-                                    className="bg-gray-50 border border-gray-200 rounded-lg p-4 group print:break-inside-avoid"
+                                    className="group rounded-xl border border-slate-200 bg-[#f8fafc] p-4"
                                   >
-                                    <div className="flex justify-between items-center mb-2">
-                                      <p className="font-bold text-gray-900 text-sm">
+                                    <div className="mb-2 flex items-center justify-between">
+                                      <p className="text-sm font-bold text-[#0f172a]">
                                         {inv.invoice_number}
                                       </p>
                                       <span
-                                        className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-widest ${
+                                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                                           inv.status === "Paid"
-                                            ? "bg-green-100 text-green-700"
-                                            : "bg-gray-200 text-gray-700"
+                                            ? "bg-emerald-100 text-emerald-700"
+                                            : "bg-slate-200 text-slate-700"
                                         }`}
-                                        style={{
-                                          WebkitPrintColorAdjust: "exact",
-                                          printColorAdjust: "exact",
-                                        }}
                                       >
                                         {inv.status}
                                       </span>
                                     </div>
-                                    <div className="flex justify-between items-end mt-3">
+                                    <div className="mt-2.5 flex items-end justify-between tabular-nums">
                                       <div>
-                                        <div className="text-xs font-semibold text-gray-500 mb-1">
-                                          Total: ₹
-                                          {parseFloat(
-                                            inv.total_amount || 0
-                                          ).toLocaleString()}
+                                        <div className="text-xs font-semibold text-slate-500">
+                                          Total:{" "}
+                                          {money(
+                                            parseFloat(inv.total_amount || 0)
+                                          )}
                                         </div>
-                                        <div className="text-sm font-bold text-green-600">
-                                          Paid: ₹
-                                          {parseFloat(
-                                            inv.amount_paid || 0
-                                          ).toLocaleString()}
+                                        <div className="text-sm font-bold text-emerald-700">
+                                          Paid:{" "}
+                                          {money(
+                                            parseFloat(inv.amount_paid || 0)
+                                          )}
                                         </div>
                                       </div>
                                       <button
-                                        onClick={() =>
-                                          handleViewInvoice(inv.id)
-                                        }
-                                        className="text-xs font-bold text-blue-600 hover:text-blue-700 uppercase tracking-wider flex items-center gap-1 bg-white border border-blue-200 px-3 py-1.5 rounded sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-sm print:hidden"
+                                        type="button"
+                                        onClick={() => handleViewInvoice(inv.id)}
+                                        className="flex items-center gap-1 rounded-full border border-[#dbeafe] bg-white px-3 py-1.5 text-xs font-bold text-[#1f2f7a] shadow-xs transition hover:bg-[#eff5ff]"
                                       >
                                         View{" "}
                                         <ExternalLink className="h-3 w-3" />
@@ -1669,13 +1937,13 @@ export default function FinancePage() {
                             )}
                           </div>
 
-                          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm print:break-inside-avoid">
-                            <h4 className="text-sm font-bold text-gray-900 border-b border-gray-100 pb-3 mb-4 flex items-center gap-2">
-                              <Users className="h-4 w-4 text-blue-500" />{" "}
+                          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                            <h4 className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#0f172a]">
+                              <Users className="h-4 w-4 text-[#1f2f7a]" />{" "}
                               Project Payroll
                             </h4>
                             {pPayments.length === 0 ? (
-                              <p className="text-sm italic text-gray-500">
+                              <p className="text-sm italic text-slate-500">
                                 No employee payments recorded.
                               </p>
                             ) : (
@@ -1687,25 +1955,26 @@ export default function FinancePage() {
                                   return (
                                     <div
                                       key={p.id}
-                                      className="bg-gray-50 border border-gray-200 rounded-lg p-3 flex justify-between items-center print:break-inside-avoid"
+                                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5"
                                     >
                                       <div>
-                                        <p className="text-sm font-bold text-gray-900">
+                                        <p className="text-sm font-bold text-[#0f172a]">
                                           {emp?.name || "Unknown"}
                                         </p>
-                                        <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mt-1">
+                                        <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 tabular-nums">
                                           {p.payment_date
                                             ? new Date(
                                                 p.payment_date
-                                              ).toLocaleDateString()
+                                              ).toLocaleDateString("en-IN", {
+                                                day: "numeric",
+                                                month: "short",
+                                                year: "numeric",
+                                              })
                                             : ""}
                                         </p>
                                       </div>
-                                      <p className="text-base font-bold text-gray-700">
-                                        ₹
-                                        {parseFloat(
-                                          p.amount || 0
-                                        ).toLocaleString()}
+                                      <p className="text-sm font-bold tabular-nums text-[#0f172a]">
+                                        {money(parseFloat(p.amount || 0))}
                                       </p>
                                     </div>
                                   );
@@ -1714,13 +1983,13 @@ export default function FinancePage() {
                             )}
                           </div>
 
-                          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm print:break-inside-avoid">
-                            <h4 className="text-sm font-bold text-gray-900 border-b border-gray-100 pb-3 mb-4 flex items-center gap-2">
-                              <Briefcase className="h-4 w-4 text-blue-500" />{" "}
+                          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                            <h4 className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3 text-sm font-bold text-[#0f172a]">
+                              <Briefcase className="h-4 w-4 text-[#1f2f7a]" />{" "}
                               OpEx (Expenses)
                             </h4>
                             {pExpenses.length === 0 ? (
-                              <p className="text-sm italic text-gray-500">
+                              <p className="text-sm italic text-slate-500">
                                 No operational expenses logged.
                               </p>
                             ) : (
@@ -1728,26 +1997,26 @@ export default function FinancePage() {
                                 {pExpenses.map((e: any) => (
                                   <div
                                     key={e.id}
-                                    className="bg-gray-50 border border-gray-200 rounded-lg p-3 flex justify-between items-center print:break-inside-avoid"
+                                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5"
                                   >
-                                    <div className="flex-1 min-w-0 pr-4">
-                                      <p className="text-sm font-bold text-gray-900 truncate">
+                                    <div className="min-w-0 flex-1 pr-3">
+                                      <p className="truncate text-sm font-bold text-[#0f172a]">
                                         {e.description}
                                       </p>
-                                      <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mt-1 truncate">
+                                      <p className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                                         {e.expense_date
                                           ? new Date(
                                               e.expense_date
-                                            ).toLocaleDateString()
+                                            ).toLocaleDateString("en-IN", {
+                                              day: "numeric",
+                                              month: "short",
+                                            })
                                           : ""}{" "}
-                                        • {e.category}
+                                        · {e.category}
                                       </p>
                                     </div>
-                                    <p className="text-base font-bold text-gray-700 shrink-0">
-                                      ₹
-                                      {parseFloat(
-                                        e.amount || 0
-                                      ).toLocaleString()}
+                                    <p className="shrink-0 text-sm font-bold tabular-nums text-[#0f172a]">
+                                      {money(parseFloat(e.amount || 0))}
                                     </p>
                                   </div>
                                 ))}
@@ -1770,40 +2039,42 @@ export default function FinancePage() {
       {createPortal(
         <AnimatePresence>
           {isReportModalOpen && (
-            <div className="fixed inset-0 z-[10000] flex flex-col bg-gray-900/50 backdrop-blur-sm overflow-y-auto sm:p-4 print:static print:inset-auto print:p-0 print:bg-white print:block print:h-auto print:overflow-visible">
+            <div className="fixed inset-0 z-[10000] flex flex-col overflow-y-auto bg-slate-950/50 backdrop-blur-sm sm:p-4 print:static print:inset-auto print:block print:h-auto print:overflow-visible print:bg-white print:p-0">
               <motion.div
-                initial={{ opacity: 0, y: 40 }}
+                initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 40 }}
-                className="bg-white min-h-full sm:min-h-[90vh] w-full max-w-5xl mx-auto sm:rounded-xl border border-gray-200 shadow-2xl flex flex-col relative print:shadow-none print:m-0 print:min-h-0 print:h-auto print:w-full print:rounded-none print:border-none print:block print:overflow-visible print:static"
+                exit={{ opacity: 0, y: 24 }}
+                className="relative mx-auto flex min-h-full w-full max-w-5xl flex-col border border-slate-200 bg-white shadow-2xl sm:min-h-[90vh] sm:rounded-3xl print:static print:m-0 print:block print:h-auto print:min-h-0 print:w-full print:overflow-visible print:rounded-none print:border-none print:shadow-none"
               >
-                <div className="bg-white border-b border-gray-200 p-6 flex flex-col gap-5 shrink-0 print:hidden relative">
+                <div className="relative flex shrink-0 flex-col gap-4 border-b border-slate-200 bg-white p-5 sm:p-6 print:hidden">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 bg-blue-50 rounded-lg flex items-center justify-center border border-blue-100">
-                        <BarChart3 className="h-5 w-5 text-blue-600" />
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff]">
+                        <BarChart3 className="h-5 w-5 text-[#1f2f7a]" />
                       </div>
-                      <h2 className="text-2xl font-bold tracking-tight text-gray-900">
+                      <h2 className="text-xl font-bold tracking-tight text-[#0f172a] sm:text-2xl">
                         Financial Report
                       </h2>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex shrink-0 items-center gap-2.5">
                       <button
+                        type="button"
                         onClick={() => window.print()}
-                        className="bg-blue-600 hover:bg-blue-700 text-white h-10 px-5 rounded-md text-sm font-semibold transition-colors shadow-sm flex items-center"
+                        className={btnPrimary}
                       >
-                        <Download className="h-4 w-4 sm:mr-2" />{" "}
+                        <Download className="h-4 w-4" />{" "}
                         <span className="hidden sm:inline">Save PDF</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => setIsReportModalOpen(false)}
-                        className="h-10 w-10 bg-white hover:bg-gray-50 text-gray-500 border border-gray-300 rounded-md flex items-center justify-center transition-colors shadow-sm"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50"
                       >
                         <X className="h-5 w-5" />
                       </button>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 bg-gray-50 p-4 rounded-lg border border-gray-200">
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-[#f8fafc] p-3.5">
                     {canFilterByCompany ? (
                       <select
                         value={reportConfig.companyId}
@@ -1813,7 +2084,7 @@ export default function FinancePage() {
                             companyId: e.target.value,
                           })
                         }
-                        className="bg-white border border-gray-300 text-gray-900 h-10 px-3 rounded-md text-sm font-medium outline-none cursor-pointer"
+                        className="h-10 cursor-pointer rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#0f172a] outline-none"
                       >
                         <option value="all">
                           {isAdmin
@@ -1828,7 +2099,7 @@ export default function FinancePage() {
                         ))}
                       </select>
                     ) : (
-                      <div className="bg-white border border-gray-300 text-gray-900 h-10 px-4 rounded-md text-sm font-medium flex items-center">
+                      <div className="flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-[#0f172a]">
                         {companies.find(
                           (c: any) =>
                             c.id.toString() === reportConfig.companyId
@@ -1838,7 +2109,7 @@ export default function FinancePage() {
                     <select
                       value={reportConfig.datePreset}
                       onChange={(e) => handlePresetChange(e.target.value)}
-                      className="bg-white border border-gray-300 text-gray-900 h-10 px-3 rounded-md text-sm font-medium outline-none cursor-pointer"
+                      className="h-10 cursor-pointer rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-[#0f172a] outline-none"
                     >
                       <option value="custom">Custom Range</option>
                       <option value="this_month">This Month</option>
@@ -1846,8 +2117,8 @@ export default function FinancePage() {
                       <option value="ytd">Year to Date</option>
                       <option value="all_time">All Time</option>
                     </select>
-                    <div className="flex items-center gap-2 bg-white rounded-md px-3 h-10 border border-gray-300">
-                      <Calendar className="h-4 w-4 text-gray-500" />
+                    <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 h-10">
+                      <Calendar className="h-4 w-4 text-slate-500" />
                       <input
                         type="date"
                         value={reportConfig.startDate}
@@ -1858,9 +2129,9 @@ export default function FinancePage() {
                             datePreset: "custom",
                           })
                         }
-                        className="bg-transparent text-gray-900 text-sm font-medium outline-none w-[120px]"
+                        className="w-[120px] bg-transparent text-sm font-medium text-[#0f172a] outline-none"
                       />
-                      <span className="text-gray-400 font-bold">-</span>
+                      <span className="font-bold text-slate-400">-</span>
                       <input
                         type="date"
                         value={reportConfig.endDate}
@@ -1871,61 +2142,49 @@ export default function FinancePage() {
                             datePreset: "custom",
                           })
                         }
-                        className="bg-transparent text-gray-900 text-sm font-medium outline-none w-[120px]"
+                        className="w-[120px] bg-transparent text-sm font-medium text-[#0f172a] outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div
-                  className="p-8 sm:p-12 flex-1 bg-white print:p-8 print:block print:h-auto print:overflow-visible"
+                  className="flex-1 bg-white p-6 sm:p-12 print:block print:h-auto print:overflow-visible print:p-8"
                   style={{
                     WebkitPrintColorAdjust: "exact",
                     printColorAdjust: "exact",
                   }}
                 >
-                  <div className="flex justify-between items-start mb-10 border-b border-gray-200 pb-8 print:break-inside-avoid">
-                    <div className="flex flex-col items-start w-1/3">
+                  <div className="mb-10 flex items-start justify-between border-b border-slate-200 pb-8 print:break-inside-avoid">
+                    <div className="flex w-1/3 flex-col items-start">
                       {parentLogoUrl ? (
                         <img
                           src={parentLogoUrl}
                           alt="Parent Logo"
-                          className="h-16 object-contain mb-3 print:h-12 mix-blend-multiply"
+                          className="mb-3 h-16 object-contain mix-blend-multiply print:h-12"
                         />
                       ) : (
-                        <div
-                          className="h-16 w-16 rounded-xl bg-gray-900 flex items-center justify-center text-white text-2xl font-bold mb-3 print:h-12 print:w-12"
-                          style={{
-                            WebkitPrintColorAdjust: "exact",
-                            printColorAdjust: "exact",
-                          }}
-                        >
+                        <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-xl bg-[#142352] text-2xl font-bold text-white print:h-12 print:w-12">
                           {parentName.charAt(0)}
                         </div>
                       )}
-                      <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                      <p className="text-xs font-bold uppercase tracking-widest text-slate-600">
                         {parentName}
                       </p>
-                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">
+                      <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                         Parent Entity
                       </p>
                     </div>
-                    <div className="text-center w-1/3">
-                      <h1 className="text-2xl font-bold text-gray-900 mb-2 uppercase tracking-tight print:text-xl">
+                    <div className="w-1/3 text-center">
+                      <h1 className="mb-2 text-2xl font-bold uppercase tracking-tight text-[#0f172a] print:text-xl">
                         Financial Report
                       </h1>
-                      <p className="text-sm font-bold text-gray-500 uppercase tracking-widest mb-3">
+                      <p className="mb-3 text-sm font-bold uppercase tracking-widest text-slate-500">
                         {reportConfig.companyId === "all"
                           ? "Consolidated Overview"
                           : selectedCompany?.name}
                       </p>
-                      <p
-                        className="text-[11px] font-semibold text-gray-600 bg-gray-100 inline-block px-4 py-1.5 rounded-md border border-gray-200"
-                        style={{
-                          WebkitPrintColorAdjust: "exact",
-                          printColorAdjust: "exact",
-                        }}
-                      >
+                      <p className="inline-block rounded-md border border-slate-200 bg-slate-100 px-4 py-1.5 text-[11px] font-semibold text-slate-600">
                         {reportConfig.startDate
                           ? new Date(
                               reportConfig.startDate
@@ -1937,30 +2196,24 @@ export default function FinancePage() {
                           : "Present"}
                       </p>
                     </div>
-                    <div className="flex flex-col items-end text-right w-1/3">
+                    <div className="flex w-1/3 flex-col items-end text-right">
                       {showSubjectEntity && selectedCompany && (
                         <>
                           {selectedCompany.logo_url ? (
                             <img
                               src={selectedCompany.logo_url}
                               alt="Sub Logo"
-                              className="h-16 object-contain mb-3 print:h-12 mix-blend-multiply"
+                              className="mb-3 h-16 object-contain mix-blend-multiply print:h-12"
                             />
                           ) : (
-                            <div
-                              className="h-16 w-16 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-500 text-2xl font-bold mb-3 print:h-12 print:w-12"
-                              style={{
-                                WebkitPrintColorAdjust: "exact",
-                                printColorAdjust: "exact",
-                              }}
-                            >
+                            <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-2xl font-bold text-slate-500 print:h-12 print:w-12">
                               {selectedCompany.name.charAt(0)}
                             </div>
                           )}
-                          <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                          <p className="text-xs font-bold uppercase tracking-widest text-slate-600">
                             {selectedCompany.name}
                           </p>
-                          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">
+                          <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                             Subject Entity
                           </p>
                         </>
@@ -1968,92 +2221,70 @@ export default function FinancePage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8 print:grid-cols-4 print:gap-4 print:mb-8 print:break-inside-avoid">
-                    <div
-                      className="border-l-4 border-green-500 bg-gray-50 p-5 rounded-r-xl border-y border-r border-gray-200 print:p-4"
-                      style={{
-                        WebkitPrintColorAdjust: "exact",
-                        printColorAdjust: "exact",
-                      }}
-                    >
-                      <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1.5 whitespace-nowrap">
-                        <ArrowDownLeft className="h-3.5 w-3.5 text-green-600" />{" "}
+                  <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4 print:mb-8 print:grid-cols-4 print:gap-4 print:break-inside-avoid">
+                    <div className="rounded-r-xl border-y border-r border-l-4 border-slate-200 border-l-emerald-500 bg-slate-50 p-5 print:p-4">
+                      <p className="mb-1 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-widest text-slate-500">
+                        <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600" />{" "}
                         Income
                       </p>
-                      <p className="text-2xl font-bold text-gray-900 break-words print:text-xl">
-                        ₹{reportStats.inc.toLocaleString()}
+                      <p className="break-words text-2xl font-bold tabular-nums text-[#0f172a] print:text-xl">
+                        {money(reportStats.inc)}
                       </p>
                     </div>
-                    <div
-                      className="border-l-4 border-red-500 bg-gray-50 p-5 rounded-r-xl border-y border-r border-gray-200 print:p-4"
-                      style={{
-                        WebkitPrintColorAdjust: "exact",
-                        printColorAdjust: "exact",
-                      }}
-                    >
-                      <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1 flex items-center gap-1.5 whitespace-nowrap">
-                        <ArrowUpRight className="h-3.5 w-3.5 text-red-600" />{" "}
+                    <div className="rounded-r-xl border-y border-r border-l-4 border-slate-200 border-l-rose-500 bg-slate-50 p-5 print:p-4">
+                      <p className="mb-1 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-bold uppercase tracking-widest text-slate-500">
+                        <ArrowUpRight className="h-3.5 w-3.5 text-rose-600" />{" "}
                         Expenses
                       </p>
-                      <p className="text-2xl font-bold text-gray-900 break-words print:text-xl">
-                        ₹{reportStats.exp.toLocaleString()}
+                      <p className="break-words text-2xl font-bold tabular-nums text-[#0f172a] print:text-xl">
+                        {money(reportStats.exp)}
                       </p>
                     </div>
                     <div
-                      className={`border-l-4 p-5 rounded-r-xl border-y border-r print:p-4 ${
+                      className={`rounded-r-xl border-y border-r border-l-4 p-5 print:p-4 ${
                         reportStats.prof >= 0
-                          ? "border-blue-500 bg-blue-50 border-y-blue-100 border-r-blue-100"
-                          : "border-red-500 bg-red-50 border-y-red-100 border-r-red-100"
+                          ? "border-y-[#dbeafe] border-r-[#dbeafe] border-l-[#1f2f7a] bg-[#eff5ff]"
+                          : "border-y-rose-100 border-r-rose-100 border-l-rose-500 bg-rose-50"
                       }`}
-                      style={{
-                        WebkitPrintColorAdjust: "exact",
-                        printColorAdjust: "exact",
-                      }}
                     >
                       <p
-                        className={`text-[11px] font-bold uppercase tracking-widest mb-1 whitespace-nowrap ${
+                        className={`mb-1 whitespace-nowrap text-[11px] font-bold uppercase tracking-widest ${
                           reportStats.prof >= 0
-                            ? "text-blue-700"
-                            : "text-red-700"
+                            ? "text-[#1d4ed8]"
+                            : "text-rose-700"
                         }`}
                       >
                         Net Profit
                       </p>
                       <p
-                        className={`text-2xl font-bold break-words print:text-xl ${
+                        className={`break-words text-2xl font-bold tabular-nums print:text-xl ${
                           reportStats.prof >= 0
-                            ? "text-blue-900"
-                            : "text-red-900"
+                            ? "text-[#142352]"
+                            : "text-rose-900"
                         }`}
                       >
-                        ₹{reportStats.prof.toLocaleString()}
+                        {money(reportStats.prof)}
                       </p>
                     </div>
-                    <div
-                      className="border-l-4 border-gray-400 bg-gray-50 p-5 rounded-r-xl border-y border-r border-gray-200 print:p-4"
-                      style={{
-                        WebkitPrintColorAdjust: "exact",
-                        printColorAdjust: "exact",
-                      }}
-                    >
-                      <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mb-1 whitespace-nowrap">
+                    <div className="rounded-r-xl border-y border-r border-l-4 border-slate-200 border-l-slate-400 bg-slate-50 p-5 print:p-4">
+                      <p className="mb-1 whitespace-nowrap text-[11px] font-bold uppercase tracking-widest text-slate-500">
                         Margin
                       </p>
-                      <p className="text-2xl font-bold text-gray-900 break-words print:text-xl">
+                      <p className="break-words text-2xl font-bold tabular-nums text-[#0f172a] print:text-xl">
                         {reportStats.margin}%
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8 print:grid print:grid-cols-2 print:gap-6 print:mb-8 print:break-inside-avoid">
-                    <div className="border border-gray-200 rounded-xl p-6 bg-white shadow-sm flex flex-col print:p-5 print:shadow-none print:border-gray-300 print:break-inside-avoid">
-                      <h3 className="text-sm font-bold text-gray-900 mb-6 flex items-center print:text-xs">
-                        <BarChart3 className="h-4 w-4 mr-2 text-blue-600 print:h-3 print:w-3" />{" "}
+                  <div className="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-2 print:mb-8 print:grid print:grid-cols-2 print:gap-6 print:break-inside-avoid">
+                    <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-6 shadow-xs print:break-inside-avoid print:border-slate-300 print:p-5 print:shadow-none">
+                      <h3 className="mb-6 flex items-center text-sm font-bold text-[#0f172a] print:text-xs">
+                        <BarChart3 className="mr-2 h-4 w-4 text-[#1f2f7a] print:h-3 print:w-3" />{" "}
                         Monthly Cash Flow
                       </h3>
-                      <div className="flex-1 min-h-[200px] flex items-end gap-2 sm:gap-4 border-b border-gray-200 print:min-h-[160px] pb-2">
+                      <div className="flex min-h-[200px] flex-1 items-end gap-2 border-b border-slate-200 pb-2 sm:gap-4 print:min-h-[160px]">
                         {reportStats.chartData.length === 0 ? (
-                          <p className="w-full flex items-center justify-center text-sm font-medium text-gray-400 italic mb-10">
+                          <p className="mb-10 flex w-full items-center justify-center text-sm font-medium italic text-slate-400">
                             No monthly data available.
                           </p>
                         ) : null}
@@ -2069,86 +2300,62 @@ export default function FinancePage() {
                           return (
                             <div
                               key={idx}
-                              className="flex-1 flex flex-col items-center justify-end h-full group shrink-0 relative"
+                              className="group relative flex h-full flex-1 shrink-0 flex-col items-center justify-end"
                             >
-                              <div className="flex items-end justify-center w-full gap-1.5 h-full z-10">
+                              <div className="z-10 flex h-full w-full items-end justify-center gap-1.5">
                                 <div
-                                  style={{
-                                    height: `${incHeight}%`,
-                                    WebkitPrintColorAdjust: "exact",
-                                    printColorAdjust: "exact",
-                                  }}
-                                  className="w-full max-w-[24px] bg-green-500 rounded-t-sm relative transition-all"
+                                  style={{ height: `${incHeight}%` }}
+                                  className="relative w-full max-w-[24px] rounded-t-sm bg-emerald-500 transition-all"
                                 >
-                                  <span className="absolute -top-6 left-1/2 -translate-x-1/2 text-[9px] font-bold text-green-700 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap print:opacity-100 print:text-[7px]">
+                                  <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[9px] font-bold text-emerald-700 opacity-0 transition-opacity group-hover:opacity-100 print:text-[7px] print:opacity-100">
                                     ₹{(data.inc / 1000).toFixed(0)}k
                                   </span>
                                 </div>
                                 <div
-                                  style={{
-                                    height: `${expHeight}%`,
-                                    WebkitPrintColorAdjust: "exact",
-                                    printColorAdjust: "exact",
-                                  }}
-                                  className="w-full max-w-[24px] bg-red-500 rounded-t-sm relative transition-all"
+                                  style={{ height: `${expHeight}%` }}
+                                  className="relative w-full max-w-[24px] rounded-t-sm bg-rose-500 transition-all"
                                 >
-                                  <span className="absolute -top-6 left-1/2 -translate-x-1/2 text-[9px] font-bold text-red-700 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap print:opacity-100 print:text-[7px]">
+                                  <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[9px] font-bold text-rose-700 opacity-0 transition-opacity group-hover:opacity-100 print:text-[7px] print:opacity-100">
                                     ₹{(data.exp / 1000).toFixed(0)}k
                                   </span>
                                 </div>
                               </div>
-                              <span className="text-[10px] font-bold text-gray-500 mt-3 truncate w-full text-center print:text-[8px]">
+                              <span className="mt-3 w-full truncate text-center text-[10px] font-bold text-slate-500 print:text-[8px]">
                                 {data.month}
                               </span>
                             </div>
                           );
                         })}
                       </div>
-                      <div className="flex justify-center gap-6 mt-8 text-[10px] font-bold uppercase tracking-widest text-gray-600 print:mt-6 print:text-[8px]">
+                      <div className="mt-8 flex justify-center gap-6 text-[10px] font-bold uppercase tracking-widest text-slate-600 print:mt-6 print:text-[8px]">
                         <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 bg-green-500 rounded-sm print:bg-green-500"
-                            style={{
-                              WebkitPrintColorAdjust: "exact",
-                              printColorAdjust: "exact",
-                            }}
-                          ></div>{" "}
+                          <div className="h-3 w-3 rounded-sm bg-emerald-500" />{" "}
                           Income
                         </div>
                         <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 bg-red-500 rounded-sm print:bg-red-500"
-                            style={{
-                              WebkitPrintColorAdjust: "exact",
-                              printColorAdjust: "exact",
-                            }}
-                          ></div>{" "}
+                          <div className="h-3 w-3 rounded-sm bg-rose-500" />{" "}
                           Expense
                         </div>
                       </div>
                     </div>
 
-                    <div className="border border-gray-200 rounded-xl p-6 bg-white shadow-sm print:p-5 print:shadow-none print:border-gray-300 flex flex-col print:break-inside-avoid">
-                      <h3 className="text-sm font-bold text-gray-900 mb-6 flex items-center print:text-xs">
-                        <Activity className="h-4 w-4 mr-2 text-blue-600 print:h-3 print:w-3" />{" "}
+                    <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-6 shadow-xs print:break-inside-avoid print:border-slate-300 print:p-5 print:shadow-none">
+                      <h3 className="mb-6 flex items-center text-sm font-bold text-[#0f172a] print:text-xs">
+                        <Activity className="mr-2 h-4 w-4 text-[#1f2f7a] print:h-3 print:w-3" />{" "}
                         Cash Flow Trend
                       </h3>
-                      <div className="flex-1 flex flex-col justify-end w-full min-h-[200px] print:min-h-[160px]">
+                      <div className="flex min-h-[200px] w-full flex-1 flex-col justify-end print:min-h-[160px]">
                         {reportStats.chartData.length === 0 ? (
-                          <p className="flex-1 flex items-center justify-center text-sm font-medium text-gray-400 italic pb-10">
+                          <p className="flex flex-1 items-center justify-center pb-10 text-sm font-medium italic text-slate-400">
                             No monthly data available.
                           </p>
                         ) : (
                           <>
-                            <div className="relative w-full h-full flex-1 mb-2">
+                            <div className="relative mb-2 h-full w-full flex-1">
                               <svg
                                 viewBox="0 0 100 100"
                                 preserveAspectRatio="none"
-                                className="w-full h-full absolute inset-0 overflow-visible"
-                                style={{
-                                  WebkitPrintColorAdjust: "exact",
-                                  printColorAdjust: "exact",
-                                }}
+                                className="absolute inset-0 h-full w-full overflow-visible"
                               >
                                 <line
                                   x1="0"
@@ -2236,7 +2443,7 @@ export default function FinancePage() {
                                 })}
                               </svg>
                             </div>
-                            <div className="relative w-full h-4 mt-2">
+                            <div className="relative mt-2 h-4 w-full">
                               {reportStats.chartData.map((d, i) => {
                                 const leftPos =
                                   reportStats.chartData.length > 1
@@ -2246,7 +2453,7 @@ export default function FinancePage() {
                                 return (
                                   <span
                                     key={i}
-                                    className="text-[10px] font-bold text-gray-500 print:text-[8px] absolute whitespace-nowrap top-0"
+                                    className="absolute top-0 whitespace-nowrap text-[10px] font-bold text-slate-500 print:text-[8px]"
                                     style={{
                                       left: `${leftPos}%`,
                                       transform: "translateX(-50%)",
@@ -2260,39 +2467,27 @@ export default function FinancePage() {
                           </>
                         )}
                       </div>
-                      <div className="flex justify-center gap-6 mt-6 text-[10px] font-bold uppercase tracking-widest text-gray-600 print:mt-4 print:text-[8px]">
+                      <div className="mt-6 flex justify-center gap-6 text-[10px] font-bold uppercase tracking-widest text-slate-600 print:mt-4 print:text-[8px]">
                         <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 bg-green-500 rounded-sm print:bg-green-500"
-                            style={{
-                              WebkitPrintColorAdjust: "exact",
-                              printColorAdjust: "exact",
-                            }}
-                          ></div>{" "}
+                          <div className="h-3 w-3 rounded-sm bg-emerald-500" />{" "}
                           Income Trend
                         </div>
                         <div className="flex items-center gap-2">
-                          <div
-                            className="w-3 h-3 bg-red-500 rounded-sm print:bg-red-500"
-                            style={{
-                              WebkitPrintColorAdjust: "exact",
-                              printColorAdjust: "exact",
-                            }}
-                          ></div>{" "}
+                          <div className="h-3 w-3 rounded-sm bg-rose-500" />{" "}
                           Expense Trend
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  <div className="border border-gray-200 rounded-xl p-6 bg-white shadow-sm mb-12 print:p-5 print:shadow-none print:border-gray-300 print:break-inside-avoid print:mb-8">
-                    <h3 className="text-sm font-bold text-gray-900 mb-6 flex items-center print:text-xs">
-                      <PieChart className="h-4 w-4 mr-2 text-gray-500 print:h-3 print:w-3" />{" "}
+                  <div className="mb-12 rounded-xl border border-slate-200 bg-white p-6 shadow-xs print:mb-8 print:break-inside-avoid print:border-slate-300 print:p-5 print:shadow-none">
+                    <h3 className="mb-6 flex items-center text-sm font-bold text-[#0f172a] print:text-xs">
+                      <PieChart className="mr-2 h-4 w-4 text-slate-500 print:h-3 print:w-3" />{" "}
                       Expense Distribution
                     </h3>
                     <div className="space-y-5 print:space-y-4">
                       {reportStats.sortedCategories.length === 0 ? (
-                        <p className="text-sm font-medium text-gray-400 italic">
+                        <p className="text-sm font-medium italic text-slate-400">
                           No expenses logged.
                         </p>
                       ) : null}
@@ -2303,32 +2498,22 @@ export default function FinancePage() {
                         ).toFixed(1);
                         return (
                           <div key={idx} className="print:break-inside-avoid">
-                            <div className="flex justify-between items-end mb-1.5 text-xs font-bold print:text-[10px]">
-                              <span className="text-gray-700">
+                            <div className="mb-1.5 flex items-end justify-between text-xs font-bold print:text-[10px]">
+                              <span className="text-slate-700">
                                 {item.category}
                               </span>
-                              <span className="text-gray-900">
-                                ₹{item.amount.toLocaleString()}{" "}
-                                <span className="text-gray-400 font-medium ml-1.5">
+                              <span className="tabular-nums text-[#0f172a]">
+                                {money(item.amount)}{" "}
+                                <span className="ml-1.5 font-medium text-slate-400">
                                   ({percentage}%)
                                 </span>
                               </span>
                             </div>
-                            <div
-                              className="w-full bg-gray-100 rounded-full h-2 print:h-1.5"
-                              style={{
-                                WebkitPrintColorAdjust: "exact",
-                                printColorAdjust: "exact",
-                              }}
-                            >
+                            <div className="h-2 w-full rounded-full bg-slate-100 print:h-1.5">
                               <div
-                                className="bg-gray-500 h-2 rounded-full print:h-1.5"
-                                style={{
-                                  width: `${percentage}%`,
-                                  WebkitPrintColorAdjust: "exact",
-                                  printColorAdjust: "exact",
-                                }}
-                              ></div>
+                                className="h-2 rounded-full bg-slate-500 print:h-1.5"
+                                style={{ width: `${percentage}%` }}
+                              />
                             </div>
                           </div>
                         );
@@ -2337,30 +2522,30 @@ export default function FinancePage() {
                   </div>
 
                   <div className="print:break-inside-avoid">
-                    <h3 className="text-sm font-bold text-gray-900 border-b border-gray-200 pb-3 mb-5 print:text-xs bg-gray-50/50 print:bg-gray-50 px-3 pt-3 rounded-t-lg">
+                    <h3 className="mb-5 rounded-t-lg border-b border-slate-200 bg-slate-50/50 px-3 pt-3 pb-3 text-sm font-bold text-[#0f172a] print:bg-slate-50 print:text-xs">
                       Income Ledger
                     </h3>
-                    <table className="w-full text-left text-xs mb-12 print:text-[10px]">
-                      <thead className="text-gray-500 uppercase tracking-widest text-[10px] print:text-[8px] border-b border-gray-200">
+                    <table className="mb-12 w-full text-left text-xs print:text-[10px]">
+                      <thead className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-widest text-slate-500 print:text-[8px]">
                         <tr>
-                          <th className="pb-3 font-bold px-3">Date</th>
-                          <th className="pb-3 font-bold px-3">
+                          <th className="px-3 pb-3 font-bold">Date</th>
+                          <th className="px-3 pb-3 font-bold">
                             Ref / Invoice No
                           </th>
-                          <th className="pb-3 font-bold px-3">
+                          <th className="px-3 pb-3 font-bold">
                             Client / Entity
                           </th>
-                          <th className="pb-3 font-bold text-right px-3">
+                          <th className="px-3 pb-3 text-right font-bold">
                             Amount
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-slate-100">
                         {reportStats.incList.length === 0 ? (
                           <tr>
                             <td
                               colSpan={4}
-                              className="py-5 text-gray-500 italic text-center font-medium"
+                              className="py-5 text-center font-medium italic text-slate-500"
                             >
                               No income recorded.
                             </td>
@@ -2368,19 +2553,19 @@ export default function FinancePage() {
                         ) : (
                           reportStats.incList.map((inc: any, i: number) => (
                             <tr key={i} className="print:break-inside-avoid">
-                              <td className="py-3 px-3 text-gray-600 font-medium">
+                              <td className="px-3 py-3 font-medium text-slate-600">
                                 {inc.date
                                   ? new Date(inc.date).toLocaleDateString()
                                   : "-"}
                               </td>
-                              <td className="py-3 px-3 font-bold text-gray-900">
+                              <td className="px-3 py-3 font-bold text-[#0f172a]">
                                 {inc.ref}
                               </td>
-                              <td className="py-3 px-3 text-gray-700 font-medium">
+                              <td className="px-3 py-3 font-medium text-slate-700">
                                 {inc.client}
                               </td>
-                              <td className="py-3 px-3 font-bold text-green-600 text-right">
-                                ₹{inc.amount.toLocaleString()}
+                              <td className="px-3 py-3 text-right font-bold tabular-nums text-emerald-700">
+                                {money(inc.amount)}
                               </td>
                             </tr>
                           ))
@@ -2390,26 +2575,26 @@ export default function FinancePage() {
                   </div>
 
                   <div className="print:break-inside-avoid">
-                    <h3 className="text-sm font-bold text-gray-900 border-b border-gray-200 pb-3 mb-5 print:text-xs bg-gray-50/50 print:bg-gray-50 px-3 pt-3 rounded-t-lg">
+                    <h3 className="mb-5 rounded-t-lg border-b border-slate-200 bg-slate-50/50 px-3 pt-3 pb-3 text-sm font-bold text-[#0f172a] print:bg-slate-50 print:text-xs">
                       Expense Ledger
                     </h3>
                     <table className="w-full text-left text-xs print:text-[10px]">
-                      <thead className="text-gray-500 uppercase tracking-widest text-[10px] print:text-[8px] border-b border-gray-200">
+                      <thead className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-widest text-slate-500 print:text-[8px]">
                         <tr>
-                          <th className="pb-3 font-bold w-28 px-3">Date</th>
-                          <th className="pb-3 font-bold w-40 px-3">Category</th>
-                          <th className="pb-3 font-bold px-3">Description</th>
-                          <th className="pb-3 font-bold text-right px-3">
+                          <th className="w-28 px-3 pb-3 font-bold">Date</th>
+                          <th className="w-40 px-3 pb-3 font-bold">Category</th>
+                          <th className="px-3 pb-3 font-bold">Description</th>
+                          <th className="px-3 pb-3 text-right font-bold">
                             Amount
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-slate-100">
                         {reportStats.expList.length === 0 ? (
                           <tr>
                             <td
                               colSpan={4}
-                              className="py-5 text-gray-500 italic text-center font-medium"
+                              className="py-5 text-center font-medium italic text-slate-500"
                             >
                               No expenses recorded.
                             </td>
@@ -2417,27 +2602,21 @@ export default function FinancePage() {
                         ) : (
                           reportStats.expList.map((exp: any, i: number) => (
                             <tr key={i} className="print:break-inside-avoid">
-                              <td className="py-3 px-3 text-gray-600 font-medium align-top">
+                              <td className="px-3 py-3 align-top font-medium text-slate-600">
                                 {exp.date
                                   ? new Date(exp.date).toLocaleDateString()
                                   : "-"}
                               </td>
-                              <td className="py-3 px-3 align-top">
-                                <span
-                                  className="bg-gray-100 text-gray-700 border border-gray-200 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider"
-                                  style={{
-                                    WebkitPrintColorAdjust: "exact",
-                                    printColorAdjust: "exact",
-                                  }}
-                                >
+                              <td className="px-3 py-3 align-top">
+                                <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-700">
                                   {exp.cat}
                                 </span>
                               </td>
-                              <td className="py-3 px-3 text-gray-900 font-medium pr-4">
+                              <td className="px-3 py-3 pr-4 font-medium text-[#0f172a]">
                                 {exp.desc}
                               </td>
-                              <td className="py-3 px-3 font-bold text-red-600 text-right align-top">
-                                ₹{exp.amount.toLocaleString()}
+                              <td className="px-3 py-3 text-right align-top font-bold tabular-nums text-rose-700">
+                                {money(exp.amount)}
                               </td>
                             </tr>
                           ))
@@ -2446,8 +2625,8 @@ export default function FinancePage() {
                     </table>
                   </div>
 
-                  <div className="text-center text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-16 pt-8 border-t border-gray-200 print:mt-12 print:pt-6 print:text-[8px] print:break-inside-avoid">
-                    End of Report • Generated on {new Date().toLocaleString()}
+                  <div className="mt-16 border-t border-slate-200 pt-8 text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 print:mt-12 print:break-inside-avoid print:pt-6 print:text-[8px]">
+                    End of Report · Generated on {new Date().toLocaleString()}
                   </div>
                 </div>
               </motion.div>

@@ -1,6 +1,12 @@
 import React from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Check, Edit2, Trash2, UploadCloud, CornerDownRight, FileText, Plus } from "lucide-react";
+import {
+  Check,
+  Edit2,
+  Trash2,
+  UploadCloud,
+  CornerDownRight,
+  FileText,
+} from "lucide-react";
 
 export default function ProgressTab({
   isAdminView,
@@ -28,183 +34,337 @@ export default function ProgressTab({
   getAvatar,
   reports,
   selectedProject,
-  setTimelineModalEmpId
+  setTimelineModalEmpId,
 }: any) {
+  const milestoneGroups = [
+    {
+      phase: "in_progress" as const,
+      title: 'To "In Progress"',
+      items: [
+        { key: "drive_created", label: "Drive Folder Created" },
+        { key: "team_briefed", label: "Team Briefed" },
+        { key: "budget_cleared", label: "Budget Cleared" },
+      ],
+    },
+    {
+      phase: "review" as const,
+      title: 'To "Review"',
+      items: [
+        { key: "all_tasks_done", label: "All Tasks Completed" },
+        { key: "internal_qa", label: "Internal QA Passed" },
+      ],
+    },
+    {
+      phase: "completed" as const,
+      title: 'To "Completed"',
+      items: [
+        { key: "client_approved", label: "Client Approved" },
+        { key: "final_handover", label: "Final Handover" },
+      ],
+    },
+  ];
+
   return (
-    <div className="w-full flex flex-col h-full gap-6 max-w-5xl mx-auto">
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-5 sm:gap-6">
       {isAdminView && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 md:p-8 shadow-sm">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 border-b border-slate-100 pb-5">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
-              <h4 className="text-lg font-bold text-slate-900">Project Milestones</h4>
-              <p className="text-sm text-slate-500 mt-1">Check prerequisites to automatically adjust project status.</p>
+              <h4 className="text-sm font-bold text-[#0f172a] sm:text-base">
+                Project Milestones
+              </h4>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Check prerequisites to automatically update project status.
+              </p>
             </div>
-            <div className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider shadow-sm border ${getStatusStyle(formData.status)}`}>
+            <span
+              className={`rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${getStatusStyle(
+                formData.status
+              )}`}
+            >
               {formData.status}
-            </div>
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-slate-50 p-5 rounded-xl border border-slate-200">
-              <h5 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 border-b border-slate-200 pb-2">To "In Progress"</h5>
-              <div className="space-y-4">
-                {Object.entries({ drive_created: "Drive Folder Created", team_briefed: "Team Briefed", budget_cleared: "Budget Cleared" }).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-3 cursor-pointer group">
-                    <div className={`h-5 w-5 rounded border flex items-center justify-center transition-colors shadow-sm ${formData.milestones?.in_progress?.[key as keyof typeof formData.milestones.in_progress] ? 'bg-green-500 border-green-500' : 'bg-white border-slate-300 group-hover:border-blue-400'}`}>
-                      {formData.milestones?.in_progress?.[key as keyof typeof formData.milestones.in_progress] && <Check className="h-3.5 w-3.5 text-white" />}
-                    </div>
-                    <span className={`text-sm font-semibold ${formData.milestones?.in_progress?.[key as keyof typeof formData.milestones.in_progress] ? 'text-slate-400' : 'text-slate-900'}`}>{label}</span>
-                    <input type="checkbox" className="hidden" checked={!!formData.milestones?.in_progress?.[key as keyof typeof formData.milestones.in_progress]} onChange={() => handleMilestoneToggle('in_progress', key)} />
-                  </label>
-                ))}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {milestoneGroups.map((group) => (
+              <div
+                key={group.phase}
+                className="rounded-xl border border-slate-200 bg-[#f8fafc] p-4"
+              >
+                <h5 className="mb-3 border-b border-slate-200 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  {group.title}
+                </h5>
+                <div className="space-y-2.5">
+                  {group.items.map(({ key, label }) => {
+                    const checked = Boolean(
+                      formData.milestones?.[group.phase]?.[key]
+                    );
+                    return (
+                      <label
+                        key={key}
+                        className="group flex min-h-[36px] cursor-pointer items-center gap-3"
+                      >
+                        <div
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                            checked
+                              ? "border-emerald-600 bg-emerald-600"
+                              : "border-slate-300 bg-white group-hover:border-[#1f2f7a]"
+                          }`}
+                        >
+                          {checked && (
+                            <Check className="h-3.5 w-3.5 text-white" />
+                          )}
+                        </div>
+                        <span className="text-sm font-semibold text-[#0f172a]">
+                          {label}
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="hidden"
+                          checked={checked}
+                          onChange={() =>
+                            handleMilestoneToggle(group.phase, key)
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-            <div className="bg-slate-50 p-5 rounded-xl border border-slate-200">
-              <h5 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 border-b border-slate-200 pb-2">To "Review"</h5>
-              <div className="space-y-4">
-                {Object.entries({ all_tasks_done: "All Tasks Completed", internal_qa: "Internal QA Passed" }).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-3 cursor-pointer group">
-                    <div className={`h-5 w-5 rounded border flex items-center justify-center transition-colors shadow-sm ${formData.milestones?.review?.[key as keyof typeof formData.milestones.review] ? 'bg-green-500 border-green-500' : 'bg-white border-slate-300 group-hover:border-blue-400'}`}>
-                      {formData.milestones?.review?.[key as keyof typeof formData.milestones.review] && <Check className="h-3.5 w-3.5 text-white" />}
-                    </div>
-                    <span className={`text-sm font-semibold ${formData.milestones?.review?.[key as keyof typeof formData.milestones.review] ? 'text-slate-400' : 'text-slate-900'}`}>{label}</span>
-                    <input type="checkbox" className="hidden" checked={!!formData.milestones?.review?.[key as keyof typeof formData.milestones.review]} onChange={() => handleMilestoneToggle('review', key)} />
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="bg-slate-50 p-5 rounded-xl border border-slate-200">
-              <h5 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4 border-b border-slate-200 pb-2">To "Completed"</h5>
-              <div className="space-y-4">
-                {Object.entries({ client_approved: "Client Approved", final_handover: "Final Handover" }).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-3 cursor-pointer group">
-                    <div className={`h-5 w-5 rounded border flex items-center justify-center transition-colors shadow-sm ${formData.milestones?.completed?.[key as keyof typeof formData.milestones.completed] ? 'bg-green-500 border-green-500' : 'bg-white border-slate-300 group-hover:border-blue-400'}`}>
-                      {formData.milestones?.completed?.[key as keyof typeof formData.milestones.completed] && <Check className="h-3.5 w-3.5 text-white" />}
-                    </div>
-                    <span className={`text-sm font-semibold ${formData.milestones?.completed?.[key as keyof typeof formData.milestones.completed] ? 'text-slate-400' : 'text-slate-900'}`}>{label}</span>
-                    <input type="checkbox" className="hidden" checked={!!formData.milestones?.completed?.[key as keyof typeof formData.milestones.completed]} onChange={() => handleMilestoneToggle('completed', key)} />
-                  </label>
-                ))}
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       )}
 
       {isUserView ? (
-         <>
-           <div className="flex flex-col shrink-0 bg-white p-6 border border-slate-200 rounded-xl shadow-sm mb-8">
-             <p className="text-base font-bold text-slate-900 mb-4">Add New Log Entry</p>
-             <textarea value={myReportText} onChange={e => setMyReportText(e.target.value)} placeholder="Type your latest progress update here..." className="w-full h-24 rounded-lg border border-slate-300 bg-white p-4 text-sm outline-none focus:border-blue-600 transition-all resize-none mb-4 shadow-sm" />
-             <div className="flex flex-col sm:flex-row justify-end gap-3">
-               <button type="button" onClick={() => {
+        <>
+          <div className="flex shrink-0 flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+            <p className="mb-3 text-sm font-bold text-[#0f172a] sm:text-base">
+              Add New Log Entry
+            </p>
+            <textarea
+              value={myReportText}
+              onChange={(e) => setMyReportText(e.target.value)}
+              placeholder="Type your latest progress update here..."
+              className="mb-4 h-24 w-full resize-none rounded-xl border border-slate-200 bg-white p-3.5 text-base outline-none transition sm:text-sm focus:border-[#1f2f7a] focus:ring-4 focus:ring-blue-900/10"
+            />
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
                   if ((formData.resource_links || []).length === 0) {
-                     setCustomAlert({ title: "No Drive Link", message: "There are no resource links for this project. Please contact your administrator.", type: 'error' });
-                     return;
+                    setCustomAlert({
+                      title: "No Drive Link",
+                      message:
+                        "There are no resource links for this project. Please contact your administrator.",
+                      type: "error",
+                    });
+                    return;
                   }
-                  setTaskToUpload({ title: "General Document Upload", id: "general" });
+                  setTaskToUpload({
+                    title: "General Document Upload",
+                    id: "general",
+                  });
                   setIsUploadModalOpen(true);
-               }} className="w-full sm:w-auto bg-white border border-slate-300 text-slate-700 rounded-lg h-11 px-5 text-sm font-semibold shadow-sm hover:bg-slate-50 transition-all flex items-center justify-center gap-2">
-                 <UploadCloud className="h-4 w-4" /> Upload Document
-               </button>
-               <button type="button" onClick={handleSaveMyReport} disabled={isSaving || !myReportText.trim()} className="w-full sm:w-auto bg-blue-600 text-white rounded-lg h-11 px-8 text-sm font-semibold shadow-md hover:bg-blue-700 transition-all disabled:opacity-50">
-                 {isSaving ? "Saving..." : "Submit Update"}
-               </button>
-             </div>
-           </div>
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 sm:w-auto"
+              >
+                <UploadCloud className="h-4 w-4" /> Upload Document
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveMyReport}
+                disabled={isSaving || !myReportText.trim()}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-[#1f2f7a] px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none sm:w-auto"
+              >
+                {isSaving ? "Saving..." : "Submit Update"}
+              </button>
+            </div>
+          </div>
 
-           <div className="pt-2">
-             <h4 className="text-lg font-bold text-slate-900 mb-5 border-b border-slate-200 pb-3">My Previous Updates</h4>
+          <div className="space-y-4">
+            <h4 className="border-b border-slate-200 pb-2.5 text-sm font-bold text-[#0f172a] sm:text-base">
+              My Previous Updates
+            </h4>
 
-             <div className="space-y-5">
-               {myEntries.map((entry: any) => {
-                 const isEditing = editingEntryId === entry.id;
-                 const hasReaction = !!entry.reaction;
-                 const visual = getReactionVisuals(entry.reaction?.status);
+            <div className="space-y-4">
+              {myEntries.map((entry: any) => {
+                const isEditing = editingEntryId === entry.id;
+                const hasReaction = !!entry.reaction;
+                const visual = getReactionVisuals(entry.reaction?.status);
 
-                 return (
-                   <div key={entry.id} className="relative">
-                      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm relative group transition-all hover:border-slate-300 z-10">
-                         {!isEditing && (
-                            <div className="absolute top-4 right-4 flex items-center gap-2 opacity-60 hover:opacity-100 transition-opacity">
-                               <button type="button" onClick={() => { setEditingEntryId(entry.id); setEditingEntryText(entry.text); }} className="p-2 text-slate-500 hover:text-blue-600 bg-slate-50 border border-slate-200 rounded-md transition-colors"><Edit2 className="h-4 w-4" /></button>
-                               <button type="button" onClick={() => handleDeleteEntry(employeeId, entry.id)} className="p-2 text-slate-500 hover:text-red-600 bg-slate-50 border border-slate-200 rounded-md transition-colors"><Trash2 className="h-4 w-4" /></button>
-                            </div>
-                         )}
-
-                         {entry.type === 'upload' && (
-                           <span className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold uppercase tracking-wider rounded mb-4 shadow-sm">
-                              <FileText className="h-4 w-4" /> Attached File: {entry.task_title}
-                           </span>
-                         )}
-
-                         {isEditing ? (
-                            <div className="mt-2">
-                               <textarea value={editingEntryText} onChange={e => setEditingEntryText(e.target.value)} className="w-full h-24 rounded-lg border border-blue-300 bg-blue-50 p-4 text-sm outline-none focus:border-blue-600 mb-3 resize-none shadow-sm" />
-                               <div className="flex justify-end gap-3">
-                                  <button type="button" onClick={() => setEditingEntryId(null)} className="px-5 py-2 rounded-lg text-sm font-semibold text-slate-600 border border-slate-300 bg-white hover:bg-slate-50 transition-colors shadow-sm">Cancel</button>
-                                  <button type="button" onClick={() => handleEditUserEntry(entry.id)} disabled={isSaving} className="px-6 py-2 rounded-lg text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-md">{isSaving ? 'Saving...' : 'Save'}</button>
-                               </div>
-                            </div>
-                         ) : (
-                            <p className="text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed pr-16">{entry.text}</p>
-                         )}
-                         <span className="text-xs font-semibold text-slate-400 uppercase tracking-widest mt-5 block">{new Date(entry.timestamp).toLocaleString()}</span>
-                      </div>
-
-                      {hasReaction && (
-                         <div className="ml-6 sm:ml-10 mt-3 relative">
-                            <CornerDownRight className="absolute -left-6 top-3 h-6 w-6 text-slate-300" />
-                            <div className={`p-4 rounded-lg border shadow-sm ${visual.bg} ${visual.border}`}>
-                               <span className={`inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider ${visual.text} mb-2`}>
-                                  <visual.icon className="h-4 w-4" /> {entry.reaction.status}
-                               </span>
-                               {entry.reaction.text && <p className={`text-sm ${visual.text} opacity-90 leading-relaxed`}>{entry.reaction.text}</p>}
-                            </div>
-                         </div>
+                return (
+                  <div key={entry.id} className="relative">
+                    <div className="group relative z-10 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+                      {!isEditing && (
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-slate-400">
+                            {new Date(entry.timestamp).toLocaleString()}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label="Edit entry"
+                              onClick={() => {
+                                setEditingEntryId(entry.id);
+                                setEditingEntryText(entry.text);
+                              }}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-[#f8fafc] text-slate-500 transition hover:text-[#1f2f7a]"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Delete entry"
+                              onClick={() =>
+                                handleDeleteEntry(employeeId, entry.id)
+                              }
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-[#f8fafc] text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       )}
-                   </div>
-                 )
-               })}
 
-               {myReport?.report_text && myEntries.length === 0 && (
-                 <pre className="text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                   {myReport.report_text}
-                 </pre>
-               )}
+                      {entry.type === "upload" && (
+                        <span className="mb-3 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#1d4ed8]">
+                          <FileText className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">
+                            Attached: {entry.task_title}
+                          </span>
+                        </span>
+                      )}
 
-               {myEntries.length === 0 && !myReport?.report_text && (
-                 <p className="text-sm italic text-slate-500 py-6">No updates submitted yet.</p>
-               )}
-             </div>
-           </div>
-         </>
-       ) : (
-         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-           {(formData.assignee_ids || []).length === 0 && <p className="text-sm text-slate-500 italic md:col-span-2">No team members assigned.</p>}
+                      {isEditing ? (
+                        <div>
+                          <textarea
+                            value={editingEntryText}
+                            onChange={(e) =>
+                              setEditingEntryText(e.target.value)
+                            }
+                            className="mb-3 h-24 w-full resize-none rounded-xl border border-[#dbeafe] bg-[#eff5ff]/40 p-3.5 text-base outline-none sm:text-sm focus:border-[#1f2f7a]"
+                          />
+                          <div className="flex gap-2 sm:justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setEditingEntryId(null)}
+                              className="min-h-[40px] flex-1 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50 sm:flex-none"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEditUserEntry(entry.id)}
+                              disabled={isSaving}
+                              className="min-h-[40px] flex-1 rounded-full bg-[#1f2f7a] px-5 text-xs font-semibold text-white hover:bg-[#17245e] disabled:opacity-50 sm:flex-none"
+                            >
+                              {isSaving ? "Saving..." : "Save"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-800">
+                          {entry.text}
+                        </p>
+                      )}
+                    </div>
 
-           {(formData.assignee_ids || []).map((empId: number) => {
-             const emp = getAvatar(empId);
-             const empReport = reports.find((r: any) => r.project_id?.toString() === selectedProject?.id?.toString() && r.employee_id?.toString() === empId?.toString());
-             
-             const noteCount = Array.isArray(empReport?.entries) ? empReport.entries.length : 0;
+                    {hasReaction && (
+                      <div className="relative ml-5 mt-2 sm:ml-9">
+                        <CornerDownRight className="absolute -left-5 top-3.5 h-4 w-4 text-slate-300" />
+                        <div
+                          className={`rounded-xl border p-3.5 ${visual.bg} ${visual.border}`}
+                        >
+                          <span
+                            className={`mb-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${visual.text}`}
+                          >
+                            <visual.icon className="h-3.5 w-3.5" />{" "}
+                            {entry.reaction.status}
+                          </span>
+                          {entry.reaction.text && (
+                            <p
+                              className={`text-sm leading-relaxed opacity-90 ${visual.text}`}
+                            >
+                              {entry.reaction.text}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
-             return (
-               <div key={empId} className="bg-white border border-slate-200 hover:border-blue-300 rounded-xl p-8 shadow-sm flex flex-col items-center text-center transition-all group">
-                 <div className="h-20 w-20 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center text-2xl font-bold text-slate-600 overflow-hidden shrink-0 mb-5 shadow-sm">
-                    {emp?.profile_image_url ? <img src={emp.profile_image_url} alt="" className="h-full w-full object-cover" /> : (emp?.name || 'U').charAt(0).toUpperCase()}
-                 </div>
-                 <p className="text-lg font-bold text-slate-900">{emp?.name}</p>
-                 <p className="text-xs font-bold text-slate-400 mt-2 mb-6 uppercase tracking-widest">{noteCount} Updates Logged</p>
+              {myReport?.report_text && myEntries.length === 0 && (
+                <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 bg-white p-5 font-sans text-sm leading-relaxed text-slate-800">
+                  {myReport.report_text}
+                </pre>
+              )}
 
-                 <button type="button" onClick={() => setTimelineModalEmpId(empId)} className="w-full py-3 rounded-lg bg-blue-50 text-blue-700 text-sm font-semibold border border-blue-200 hover:bg-blue-100 transition-colors shadow-sm">
-                   View Timeline
-                 </button>
-               </div>
-             )
-           })}
-         </div>
-       )}
+              {myEntries.length === 0 && !myReport?.report_text && (
+                <p className="py-6 text-center text-sm italic text-slate-500">
+                  No updates submitted yet.
+                </p>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          {(formData.assignee_ids || []).length === 0 && (
+            <p className="col-span-full rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] py-8 text-center text-sm italic text-slate-500">
+              No team members assigned.
+            </p>
+          )}
+
+          {(formData.assignee_ids || []).map((empId: number) => {
+            const emp = getAvatar(empId);
+            const empReport = reports.find(
+              (r: any) =>
+                r.project_id?.toString() === selectedProject?.id?.toString() &&
+                r.employee_id?.toString() === empId?.toString()
+            );
+            const noteCount = Array.isArray(empReport?.entries)
+              ? empReport.entries.length
+              : 0;
+
+            return (
+              <div
+                key={empId}
+                className="flex flex-col items-center rounded-2xl border border-slate-200/90 bg-white p-5 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 sm:p-6"
+              >
+                <div className="mb-3.5 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-xl font-bold text-[#142352]">
+                  {emp?.profile_image_url ? (
+                    <img
+                      src={emp.profile_image_url}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    (emp?.name || "U").charAt(0).toUpperCase()
+                  )}
+                </div>
+                <p className="truncate text-base font-bold text-[#0f172a]">
+                  {emp?.name}
+                </p>
+                <p className="mb-4 mt-1 text-xs font-semibold tabular-nums text-slate-500">
+                  {noteCount} Update{noteCount === 1 ? "" : "s"} Logged
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setTimelineModalEmpId(empId)}
+                  className="min-h-[42px] w-full rounded-full border border-[#dbeafe] bg-[#eff5ff] text-xs font-bold text-[#1f2f7a] transition hover:bg-blue-100"
+                >
+                  View Timeline
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

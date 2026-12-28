@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus,
   Check,
@@ -26,7 +25,7 @@ const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {
   },
   in_progress: {
     label: "In Progress",
-    cls: "bg-blue-50 text-blue-700 border-blue-200",
+    cls: "bg-[#eff5ff] text-[#1d4ed8] border-[#dbeafe]",
   },
   pending_review: {
     label: "Pending Review",
@@ -40,7 +39,6 @@ const STATUS_BADGE: Record<TaskStatus, { label: string; cls: string }> = {
 
 export default function TasksTab({
   isAdminView,
-  isUserView,
   newTaskTitle,
   setNewTaskTitle,
   newTaskDeadline,
@@ -110,7 +108,9 @@ export default function TasksTab({
   const updateSavedTask = async (task: any, patch: Record<string, any>) => {
     if (!task.id) {
       setPendingTasks?.((prev: any[]) =>
-        prev.map((t: any) => (t.tempId === task.tempId ? { ...t, ...patch } : t))
+        prev.map((t: any) =>
+          t.tempId === task.tempId ? { ...t, ...patch } : t
+        )
       );
       return;
     }
@@ -213,12 +213,12 @@ export default function TasksTab({
   };
 
   return (
-    <div className="w-full flex flex-col h-full gap-6 max-w-5xl mx-auto">
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 sm:gap-5">
       {isAdminView && (
-        <div className="flex flex-col xl:flex-row gap-4 shrink-0 bg-white p-6 border border-slate-200 rounded-xl shadow-sm">
+        <div className="flex shrink-0 flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5 xl:flex-row">
           <input
             type="text"
-            placeholder="New Operations milestone / task title..."
+            placeholder="New operations milestone / task title..."
             value={newTaskTitle}
             onChange={(e) => setNewTaskTitle(e.target.value)}
             onKeyDown={(e) => {
@@ -227,9 +227,9 @@ export default function TasksTab({
                 if (canAddTask) handleAddTask();
               }
             }}
-            className="flex-1 h-11 rounded-lg border border-slate-200 px-4 text-sm font-medium focus:border-blue-500 outline-none shadow-sm bg-white transition-all"
+            className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-[#0f172a] outline-none transition sm:text-sm focus:border-[#1f2f7a]"
           />
-          <div className="flex gap-3 w-full xl:w-auto">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:flex xl:w-auto">
             <input
               type="date"
               title="Optional Task Deadline"
@@ -238,7 +238,7 @@ export default function TasksTab({
               onChange={(e) =>
                 handleDeadlineChange(e.target.value, setNewTaskDeadline)
               }
-              className="w-full sm:w-40 h-11 rounded-lg border border-slate-200 px-3 text-sm font-medium focus:border-blue-500 outline-none shadow-sm bg-white text-slate-600 transition-all"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-slate-700 outline-none transition sm:text-sm focus:border-[#1f2f7a] xl:w-40"
             />
             <select
               value={newTaskAssignee}
@@ -247,7 +247,7 @@ export default function TasksTab({
                   e.target.value ? parseInt(e.target.value, 10) : ""
                 )
               }
-              className="w-full sm:w-48 h-11 rounded-lg border border-slate-200 px-3 text-sm font-medium focus:border-blue-500 outline-none bg-white shadow-sm cursor-pointer text-slate-700 transition-all"
+              className="min-h-[44px] w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-slate-700 outline-none transition sm:text-sm focus:border-[#1f2f7a] xl:w-48"
             >
               <option value="" disabled>
                 -- Select Assignee --
@@ -259,40 +259,31 @@ export default function TasksTab({
               ))}
             </select>
 
-            <AnimatePresence>
-              {canAddTask && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.5, width: 0, marginLeft: -12 }}
-                  animate={{ opacity: 1, scale: 1, width: "auto", marginLeft: 0 }}
-                  exit={{ opacity: 0, scale: 0.5, width: 0, marginLeft: -12 }}
-                  className="shrink-0 overflow-hidden flex items-center"
-                >
-                  <button
-                    type="button"
-                    onClick={handleAddTask}
-                    className="cursor-pointer h-11 w-14 bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center justify-center font-bold shadow-md transition-all"
-                  >
-                    <Plus className="h-5 w-5" />
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <button
+              type="button"
+              disabled={!canAddTask}
+              onClick={handleAddTask}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-[#1f2f7a] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none sm:col-span-2 xl:w-auto"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add Task</span>
+            </button>
           </div>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto space-y-3 min-h-0 bg-white p-6 border border-slate-200 rounded-xl shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <h4 className="text-base font-bold text-slate-900">
-            Operations Milestones (Two-Step Verification)
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+        <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <h4 className="text-sm font-bold text-[#0f172a] sm:text-base">
+            Operations Milestones
           </h4>
-          <span className="text-xs font-medium text-slate-500">
+          <span className="text-[11px] font-medium text-slate-500">
             To Do → In Progress → Pending Review → Approved
           </span>
         </div>
 
         {displayTasks.length === 0 ? (
-          <div className="h-32 flex flex-col items-center justify-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+          <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] text-slate-500">
             <p className="text-sm font-medium">No operational tasks added yet</p>
           </div>
         ) : (
@@ -302,15 +293,23 @@ export default function TasksTab({
             const deadlineStat =
               status !== "approved" ? getDueDateStatus(task.deadline) : null;
             const isMyTask =
-              Number(task.assignee_id) === Number(employeeId) || !task.assignee_id;
+              Number(task.assignee_id) === Number(employeeId) ||
+              !task.assignee_id;
             const taskKey = task.id || task.tempId || index;
             const isEditingTask = editingTaskKey === taskKey;
             const isBusy = actionBusyId === task.id;
 
+            const hasWorkflowActions =
+              (status === "todo" && (isMyTask || isAdminView) && task.id) ||
+              ((status === "todo" || status === "in_progress") &&
+                (isMyTask || isAdminView) &&
+                task.id) ||
+              (status === "pending_review" && isAdminView);
+
             return isEditingTask ? (
               <div
                 key={taskKey}
-                className="flex flex-col sm:flex-row gap-3 w-full p-4 bg-blue-50/50 rounded-xl border border-blue-100 shadow-sm"
+                className="flex flex-col gap-2.5 rounded-2xl border border-[#dbeafe] bg-[#eff5ff]/50 p-4 sm:flex-row sm:flex-wrap"
               >
                 <input
                   type="text"
@@ -318,7 +317,7 @@ export default function TasksTab({
                   onChange={(e) =>
                     setEditTaskForm({ ...editTaskForm, title: e.target.value })
                   }
-                  className="flex-1 h-10 rounded-lg border border-blue-200 px-3 text-sm font-semibold outline-none focus:border-blue-600 bg-white"
+                  className="min-h-[42px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold outline-none sm:text-sm focus:border-[#1f2f7a]"
                   placeholder="Task title..."
                 />
                 <select
@@ -331,7 +330,7 @@ export default function TasksTab({
                         : "",
                     })
                   }
-                  className="w-full sm:w-40 h-10 rounded-lg border border-blue-200 px-3 text-sm font-semibold outline-none focus:border-blue-600 bg-white"
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold outline-none sm:w-44 sm:text-sm focus:border-[#1f2f7a]"
                 >
                   <option value="" disabled>
                     -- Assignee --
@@ -351,13 +350,13 @@ export default function TasksTab({
                       setEditTaskForm({ ...editTaskForm, deadline: val })
                     )
                   }
-                  className="w-full sm:w-40 h-10 rounded-lg border border-blue-200 px-3 text-sm font-semibold outline-none focus:border-blue-600 bg-white"
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold outline-none sm:w-40 sm:text-sm focus:border-[#1f2f7a]"
                 />
-                <div className="flex gap-2 shrink-0 items-center justify-end w-full sm:w-auto">
+                <div className="flex w-full gap-2 sm:w-auto sm:justify-end">
                   <button
                     type="button"
                     onClick={() => setEditingTaskKey(null)}
-                    className="h-10 px-4 rounded-lg text-xs font-bold uppercase tracking-wider text-slate-600 hover:bg-white transition-colors border border-blue-200"
+                    className="min-h-[40px] flex-1 rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-slate-600 transition hover:bg-slate-50 sm:flex-none"
                   >
                     Cancel
                   </button>
@@ -365,7 +364,7 @@ export default function TasksTab({
                     type="button"
                     onClick={() => handleSaveTaskEdit(task)}
                     disabled={isSaving || !editTaskForm.title?.trim()}
-                    className="h-10 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 shadow-md"
+                    className="min-h-[40px] flex-1 rounded-full bg-[#1f2f7a] px-5 text-xs font-bold text-white transition hover:bg-[#17245e] disabled:opacity-50 sm:flex-none"
                   >
                     Save
                   </button>
@@ -374,64 +373,56 @@ export default function TasksTab({
             ) : (
               <div
                 key={taskKey}
-                className={`flex flex-col gap-3 p-4 rounded-xl border transition-all ${
-                  status === "approved"
-                    ? "bg-slate-50/70 border-slate-200/80"
-                    : status === "pending_review"
-                    ? "bg-amber-50/30 border-amber-200 shadow-sm"
-                    : "bg-white border-slate-200 shadow-sm group hover:border-slate-300"
+                className={`flex flex-col gap-3 rounded-2xl border p-4 transition ${
+                  status === "pending_review"
+                    ? "border-amber-300 bg-amber-50/20"
+                    : "border-slate-200/90 bg-white hover:border-slate-300"
                 }`}
               >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
                     <div
-                      className={`mt-0.5 h-6 w-6 rounded flex items-center justify-center shrink-0 ${
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
                         status === "approved"
                           ? "bg-emerald-600 text-white"
-                          : "bg-slate-100 border border-slate-300 text-slate-400"
+                          : "border border-slate-300 bg-slate-50 text-slate-400"
                       }`}
                     >
-                      {status === "approved" && <Check className="h-4 w-4" />}
+                      {status === "approved" && <Check className="h-3.5 w-3.5" />}
                     </div>
 
-                    <div className="flex-1 min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p
-                          className={`text-sm font-semibold break-words ${
-                            status === "approved"
-                              ? "text-slate-700"
-                              : "text-slate-900"
-                          }`}
-                        >
+                        <p className="break-words text-sm font-bold text-[#0f172a]">
                           {task.title}
                         </p>
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${badge.cls}`}
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badge.cls}`}
                         >
                           {badge.label}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 mt-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
                         {task.assignee_id && (
-                          <span className="text-xs font-bold text-blue-700 uppercase tracking-wider border border-blue-100 bg-blue-50 px-2 py-0.5 rounded">
+                          <span className="rounded-full border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-0.5 text-[11px] font-bold text-[#1d4ed8]">
                             {getAvatar(task.assignee_id)?.name}
                           </span>
                         )}
 
                         {deadlineStat && (
                           <span
-                            className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded border ${deadlineStat.style}`}
+                            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${deadlineStat.style}`}
                           >
-                            <div
+                            <span
                               className={`h-1.5 w-1.5 rounded-full ${deadlineStat.dot}`}
-                            />{" "}
+                            />
                             {deadlineStat.label}
                           </span>
                         )}
 
                         {status === "approved" && task.reviewed_by && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                             <ShieldCheck className="h-3.5 w-3.5" />
                             Approved by{" "}
                             {getAvatar(task.reviewed_by)?.name || "Lead"}
@@ -441,110 +432,120 @@ export default function TasksTab({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {status === "todo" && (isMyTask || isAdminView) && task.id && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void updateSavedTask(task, {
-                            status: "in_progress",
-                            is_completed: false,
-                          })
-                        }
-                        className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5"
-                      >
-                        <Play className="h-3.5 w-3.5" /> Start
-                      </button>
-                    )}
+                  {(hasWorkflowActions || isAdminView) && (
+                    <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:shrink-0 lg:border-t-0 lg:pt-0">
+                      {hasWorkflowActions && (
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                          {status === "todo" &&
+                            (isMyTask || isAdminView) &&
+                            task.id && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void updateSavedTask(task, {
+                                    status: "in_progress",
+                                    is_completed: false,
+                                  })
+                                }
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:min-h-[36px] sm:flex-none"
+                              >
+                                <Play className="h-3.5 w-3.5" /> Start
+                              </button>
+                            )}
 
-                    {(status === "todo" || status === "in_progress") &&
-                      (isMyTask || isAdminView) &&
-                      task.id && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            setProofTask(task);
-                            setProofLink(task.proof_link || "");
-                            setProofNote(task.proof_note || "");
-                          }}
-                          className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                        >
-                          <Send className="h-3.5 w-3.5" /> Submit Proof
-                        </button>
+                          {(status === "todo" || status === "in_progress") &&
+                            (isMyTask || isAdminView) &&
+                            task.id && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setProofTask(task);
+                                  setProofLink(task.proof_link || "");
+                                  setProofNote(task.proof_note || "");
+                                }}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#1f2f7a] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#17245e] sm:min-h-[36px] sm:flex-none"
+                              >
+                                <Send className="h-3.5 w-3.5" /> Submit Proof
+                              </button>
+                            )}
+
+                          {status === "pending_review" && isAdminView && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setRevisionTask(task);
+                                  setRevisionNote("");
+                                }}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 sm:min-h-[36px] sm:flex-none"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Revision
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveTask(task)}
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 sm:min-h-[36px] sm:flex-none"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                              </button>
+                            </>
+                          )}
+                        </div>
                       )}
 
-                    {status === "pending_review" && isAdminView && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            setRevisionTask(task);
-                            setRevisionNote("");
-                          }}
-                          className="h-9 px-3 rounded-lg border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" /> Request Revision
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleApproveTask(task)}
-                          className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                        </button>
-                      </>
-                    )}
-
-                    {isAdminView && (
-                      <div className="flex items-center ml-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingTaskKey(taskKey);
-                            setEditTaskForm({
-                              title: task.title,
-                              assignee_id: task.assignee_id
-                                ? Number(task.assignee_id)
-                                : "",
-                              deadline: task.deadline || "",
-                            });
-                          }}
-                          className="p-2 text-slate-400 hover:text-blue-600 transition-colors"
-                          title="Edit task"
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTask(task)}
-                          className="p-2 text-slate-400 hover:text-red-600 transition-colors"
-                          title="Delete task"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                      {isAdminView && (
+                        <div className="flex items-center justify-end gap-1.5 sm:ml-auto lg:ml-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTaskKey(taskKey);
+                              setEditTaskForm({
+                                title: task.title,
+                                assignee_id: task.assignee_id
+                                  ? Number(task.assignee_id)
+                                  : "",
+                                deadline: task.deadline || "",
+                              });
+                            }}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-[#1f2f7a]"
+                            title="Edit task"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTask(task)}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                            title="Delete task"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {(task.proof_link || task.proof_note) && (
-                  <div className="ml-9 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                    <p className="font-bold uppercase tracking-wider text-slate-500">
+                  <div className="rounded-xl border border-slate-200 bg-[#f8fafc] px-3.5 py-2.5 text-xs sm:ml-9">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Submitted Proof
                     </p>
                     {task.proof_note && (
-                      <p className="mt-1 text-slate-700">{task.proof_note}</p>
+                      <p className="mt-1 break-words text-slate-700">
+                        {task.proof_note}
+                      </p>
                     )}
                     {task.proof_link && (
                       <a
                         href={task.proof_link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1.5 inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                        className="mt-1.5 inline-flex min-h-[30px] items-center gap-1 font-semibold text-[#1f2f7a] hover:underline"
                       >
                         <ExternalLink className="h-3.5 w-3.5" /> Open Proof Link
                       </a>
@@ -553,7 +554,7 @@ export default function TasksTab({
                 )}
 
                 {task.revision_note && status === "in_progress" && (
-                  <div className="ml-9 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-800">
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-800 sm:ml-9">
                     <strong>Revision Requested:</strong> {task.revision_note}
                   </div>
                 )}
@@ -563,43 +564,53 @@ export default function TasksTab({
         )}
       </div>
 
+      {/* Proof Submission Bottom-Sheet Modal */}
       {proofTask && (
-        <div className="fixed inset-0 z-[10030] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          onClick={() => setProofTask(null)}
+          className="fixed inset-0 z-[10030] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+        >
           <form
             onSubmit={handleSubmitProof}
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6"
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <h4 className="text-base font-bold text-slate-900">
+            <div className="mx-auto -mt-1 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="text-base font-bold text-[#0f172a]">
                   Submit Proof for Review
                 </h4>
-                <p className="text-xs text-slate-500 mt-0.5">{proofTask.title}</p>
+                <p className="mt-0.5 truncate text-xs text-slate-500">
+                  {proofTask.title}
+                </p>
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setProofTask(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-600 flex items-center gap-1 mb-1.5">
-                <Link2 className="h-3.5 w-3.5" /> Proof Link (Drive / Figma / URL)
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <Link2 className="h-3.5 w-3.5" /> Proof Link (Drive / Figma /
+                URL)
               </label>
               <input
                 type="url"
                 placeholder="https://drive.google.com/..."
                 value={proofLink}
                 onChange={(e) => setProofLink(e.target.value)}
-                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-blue-600"
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3.5 text-base outline-none sm:text-sm focus:border-[#1f2f7a]"
               />
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Proof Note
               </label>
               <textarea
@@ -607,22 +618,22 @@ export default function TasksTab({
                 placeholder="Describe what was completed..."
                 value={proofNote}
                 onChange={(e) => setProofNote(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 p-3 text-sm outline-none focus:border-blue-600 resize-none"
+                className="w-full resize-none rounded-xl border border-slate-200 p-3 text-base outline-none sm:text-sm focus:border-[#1f2f7a]"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex gap-2 border-t border-slate-100 pt-3 sm:justify-end">
               <button
                 type="button"
                 onClick={() => setProofTask(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="min-h-[42px] flex-1 rounded-full border border-slate-200 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={actionBusyId === proofTask.id}
-                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+                className="min-h-[42px] flex-1 rounded-full bg-[#1f2f7a] px-5 text-xs font-semibold text-white hover:bg-[#17245e] disabled:opacity-50 sm:flex-none"
               >
                 Mark Pending Review
               </button>
@@ -631,32 +642,39 @@ export default function TasksTab({
         </div>
       )}
 
+      {/* Revision Request Bottom-Sheet Modal */}
       {revisionTask && (
-        <div className="fixed inset-0 z-[10030] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div
+          onClick={() => setRevisionTask(null)}
+          className="fixed inset-0 z-[10030] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+        >
           <form
             onSubmit={handleRequestRevision}
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6"
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <h4 className="text-base font-bold text-slate-900">
+            <div className="mx-auto -mt-1 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="text-base font-bold text-[#0f172a]">
                   Request Revision
                 </h4>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="mt-0.5 truncate text-xs text-slate-500">
                   Moves "{revisionTask.title}" back to In Progress.
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="Close"
                 onClick={() => setRevisionTask(null)}
-                className="p-1 text-slate-400 hover:text-slate-700"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:text-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1.5">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Revision Feedback *
               </label>
               <textarea
@@ -665,24 +683,24 @@ export default function TasksTab({
                 placeholder="Explain what needs to be updated..."
                 value={revisionNote}
                 onChange={(e) => setRevisionNote(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 p-3 text-sm outline-none focus:border-rose-500 resize-none"
+                className="w-full resize-none rounded-xl border border-slate-200 p-3 text-base outline-none sm:text-sm focus:border-rose-500"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex gap-2 border-t border-slate-100 pt-3 sm:justify-end">
               <button
                 type="button"
                 onClick={() => setRevisionTask(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="min-h-[42px] flex-1 rounded-full border border-slate-200 px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={actionBusyId === revisionTask.id}
-                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50"
+                className="min-h-[42px] flex-1 rounded-full bg-rose-600 px-5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 sm:flex-none"
               >
-                Send Back to In Progress
+                Send Back
               </button>
             </div>
           </form>
