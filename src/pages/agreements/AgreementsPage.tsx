@@ -25,6 +25,7 @@ import {
   X,
   Edit2,
   Eye,
+  ExternalLink,
   Lock,
   ShieldCheck,
 } from "lucide-react";
@@ -282,7 +283,14 @@ export default function AgreementsPage() {
   const isOpsManager = role === "ops_manager";
   const canManageAgreements = isAdmin || isHead || isOpsManager;
   const canManageTemplates = isAdmin;
-  const canDeleteAgreements = isAdmin;
+
+  const canDeleteAgreement = (agreement: any) => {
+    if (isAdmin) return true;
+    if (isHead || isOpsManager) {
+      return agreement.status === "pending" || agreement.status === "rejected";
+    }
+    return false;
+  };
 
   const [localCompanyId, setLocalCompanyId] = useState<string | null>(
     activeWorkspace ? activeWorkspace.toString() : null
@@ -564,15 +572,26 @@ export default function AgreementsPage() {
     setIsGenerateModalOpen(true);
   };
 
-  const handleDeleteAgreement = async (id: string) => {
-    if (!canDeleteAgreements) return;
-    if (!window.confirm("Delete this agreement record?")) return;
+  const handleDeleteAgreement = async (agreement: any) => {
+    if (!canDeleteAgreement(agreement)) return;
+    const msg =
+      agreement.status === "signed"
+        ? `Permanently delete signed agreement "${agreement.title}"? This removes the executed record and audit trail.`
+        : `Delete agreement "${agreement.title}"?`;
+    if (!window.confirm(msg)) return;
+
     const { error } = await supabase
       .from("client_agreements")
       .delete()
-      .eq("id", id);
+      .eq("id", agreement.id);
     if (error) alert("Failed to delete: " + error.message);
-    else await fetchAllData();
+    else {
+      if (viewingAgreement?.id === agreement.id) {
+        setIsViewModalOpen(false);
+        setViewingAgreement(null);
+      }
+      await fetchAllData();
+    }
   };
 
   const handleClientLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -662,7 +681,7 @@ export default function AgreementsPage() {
         companySignature: companySignatureData,
       };
 
-      if (existingAgreement) {
+      if (existingAgreement && existingAgreement.status !== "rejected") {
         const existingContent = safeParseAgreementContent(
           existingAgreement.content
         );
@@ -681,6 +700,7 @@ export default function AgreementsPage() {
       );
 
       if (editingAgreementId) {
+        const wasRejected = existingAgreement?.status === "rejected";
         const { error } = await supabase
           .from("client_agreements")
           .update({
@@ -691,9 +711,13 @@ export default function AgreementsPage() {
             template_version: agVersion,
             title: finalTitle,
             content: JSON.stringify(finalPayload),
+            ...(wasRejected
+              ? { status: "pending", rejection_reason: null }
+              : {}),
           })
           .eq("id", editingAgreementId);
         if (error) throw error;
+        if (wasRejected) setAgreementSubTab("pending");
       } else {
         const { error } = await supabase.from("client_agreements").insert([
           {
@@ -863,7 +887,7 @@ export default function AgreementsPage() {
       ? payload.companySignature
       : companySignatureData;
     const docClientSig = isViewer
-      ? payload.clientSignature || agreementItem?.client_signature || null
+      ? agreementItem?.client_signature || payload.clientSignature || null
       : null;
 
     return (
@@ -1125,27 +1149,44 @@ export default function AgreementsPage() {
           </div>
         </div>
 
-        {isViewer && agreementItem?.accepted_at && (
-          <div className="mt-8 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs text-slate-600">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#0f172a]">
-                <ShieldCheck size={14} className="text-emerald-600" />
-                Audit Trail Verified (v{agreementItem.template_version || 1})
-              </span>
-              <span className="font-mono text-[11px] text-slate-500">
-                UUID: {agreementItem.accepted_uuid || "—"}
-              </span>
+        {isViewer &&
+          (agreementItem?.accepted_at || agreementItem?.signed_at) && (
+            <div className="mt-8 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#0f172a]">
+                  <ShieldCheck size={14} className="text-emerald-600" />
+                  Audit Trail Verified (v{agreementItem.template_version || 1})
+                </span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  UUID: {agreementItem.accepted_uuid || agreementItem.id}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Signed:{" "}
+                {new Date(
+                  agreementItem.accepted_at || agreementItem.signed_at
+                ).toLocaleString()}
+                {agreementItem.otp_verified_at
+                  ? ` · OTP verified: ${new Date(
+                      agreementItem.otp_verified_at
+                    ).toLocaleString()}`
+                  : ""}
+              </p>
             </div>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Accepted: {new Date(agreementItem.accepted_at).toLocaleString()}
-              {agreementItem.otp_verified_at
-                ? ` · OTP verified: ${new Date(
-                    agreementItem.otp_verified_at
-                  ).toLocaleString()}`
-                : ""}
-            </p>
-          </div>
-        )}
+          )}
+
+        {isViewer &&
+          agreementItem?.status === "rejected" &&
+          agreementItem?.rejection_reason && (
+            <div className="mt-8 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+                Client Decline / Revision Request
+              </p>
+              <p className="mt-1 whitespace-pre-wrap">
+                {agreementItem.rejection_reason}
+              </p>
+            </div>
+          )}
       </div>
     );
   };
@@ -1372,6 +1413,7 @@ export default function AgreementsPage() {
                   const isSigned = agreement.status === "signed";
                   const isRejected = agreement.status === "rejected";
                   const isPending = agreement.status === "pending";
+                  const allowDelete = canDeleteAgreement(agreement);
 
                   return (
                     <div
@@ -1404,10 +1446,16 @@ export default function AgreementsPage() {
                       <h3 className="mb-1 text-[15px] font-bold leading-tight text-[#0f172a]">
                         {agreement.title}
                       </h3>
-                      <p className="mb-4 flex items-center gap-1.5 text-[13px] text-slate-500">
+                      <p className="mb-3 flex items-center gap-1.5 text-[13px] text-slate-500">
                         <UserCircle className="h-3.5 w-3.5" />{" "}
                         {client?.name || "Unknown Client"}
                       </p>
+
+                      {isRejected && agreement.rejection_reason && (
+                        <p className="mb-3 line-clamp-2 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                          {agreement.rejection_reason}
+                        </p>
+                      )}
 
                       <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
                         <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
@@ -1415,7 +1463,7 @@ export default function AgreementsPage() {
                           {new Date(agreement.created_at).toLocaleDateString()}
                         </span>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           <button
                             onClick={() => {
                               setViewingAgreement(agreement);
@@ -1428,35 +1476,49 @@ export default function AgreementsPage() {
                           </button>
 
                           {isPending && (
-                            <button
-                              onClick={() => copyToClipboard(agreement.id)}
-                              className="flex items-center gap-1 rounded-lg bg-[#eff5ff] px-3 py-1.5 text-[12px] font-bold text-[#1f2f7a] transition-colors hover:bg-blue-100"
-                            >
-                              {copiedId === agreement.id ? (
-                                "Copied"
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" /> Link
-                                </>
-                              )}
-                            </button>
+                            <>
+                              <button
+                                onClick={() => copyToClipboard(agreement.id)}
+                                className="flex items-center gap-1 rounded-lg bg-[#eff5ff] px-2.5 py-1.5 text-[12px] font-bold text-[#1f2f7a] transition-colors hover:bg-blue-100"
+                                title="Copy Client Signing Link"
+                              >
+                                {copiedId === agreement.id ? (
+                                  "Copied"
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" /> Link
+                                  </>
+                                )}
+                              </button>
+                              <a
+                                href={`/sign/${agreement.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#1f2f7a]"
+                                title="Open Client Portal"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            </>
                           )}
 
                           {(isPending || isRejected) && (
                             <button
                               onClick={() => handleEditAgreement(agreement)}
                               className="rounded-lg p-2 text-blue-600 transition-colors hover:bg-blue-50"
-                              title="Edit Agreement"
+                              title={
+                                isRejected
+                                  ? "Revise & Re-send Agreement"
+                                  : "Edit Agreement"
+                              }
                             >
                               <Edit2 className="h-4 w-4" />
                             </button>
                           )}
 
-                          {canDeleteAgreements && (isPending || isRejected) && (
+                          {allowDelete && (
                             <button
-                              onClick={() =>
-                                handleDeleteAgreement(agreement.id)
-                              }
+                              onClick={() => handleDeleteAgreement(agreement)}
                               className="rounded-lg p-2 text-rose-500 transition-colors hover:bg-rose-50"
                               title="Delete Agreement"
                             >
@@ -1615,6 +1677,14 @@ export default function AgreementsPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
+                      {canDeleteAgreement(viewingAgreement) && (
+                        <button
+                          onClick={() => handleDeleteAgreement(viewingAgreement)}
+                          className="flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 text-[13px] font-bold text-rose-700 transition-colors hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-4 w-4" /> Delete
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           downloadPDFFromRef(viewerRef, viewingAgreement.title)

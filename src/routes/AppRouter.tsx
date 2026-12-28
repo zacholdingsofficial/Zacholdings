@@ -19,6 +19,7 @@ import CustomersPage from "../pages/customers/CustomersPage";
 import FinancePage from "../pages/finance/FinancePage";
 import InvoicesPage from "../pages/invoices/InvoicesPage";
 import AgreementsPage from "../pages/agreements/AgreementsPage";
+import SignAgreementPage from "../pages/agreements/SignAgreementPage";
 import SettingsPage from "../pages/settings/SettingsPage";
 import PipelinePage from "../pages/pipeline/PipelinePage";
 import TaskManagerPage from "../pages/tasks/TaskManagerPage";
@@ -100,7 +101,8 @@ export default function AppRouter() {
     }
   }, [user, role, employeeId, fetchAllData]);
 
-  const workspaceId = role === "admin" ? activeWorkspace : activeWorkspace || companyId;
+  const workspaceId =
+    role === "admin" ? activeWorkspace : activeWorkspace || companyId;
 
   const canShowFinance = useMemo(() => {
     if (role === "admin") return true;
@@ -122,7 +124,11 @@ export default function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Public Routes (no login required) */}
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/sign/:id" element={<SignAgreementPage />} />
+
+        {/* Authenticated Routes */}
         <Route element={<ProtectedRoute />}>
           <Route path="/accept-terms" element={<AcceptTermsPage />} />
           <Route element={<AppLayout />}>
@@ -134,7 +140,12 @@ export default function AppRouter() {
               element={
                 <RoleGuard
                   sessionReady={sessionReady}
-                  allowedRoles={["admin", "head", "ops_manager", "marketing_central"]}
+                  allowedRoles={[
+                    "admin",
+                    "head",
+                    "ops_manager",
+                    "marketing_central",
+                  ]}
                 >
                   <PipelinePage />
                 </RoleGuard>
