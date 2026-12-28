@@ -67,7 +67,7 @@ export default function FinanceTab({
   handleUpdateProjectPayment,
   handleDeleteProjectPayment,
 }: any) {
-  const { role, employeeId } = useAuthStore() as any;
+  const { role, employeeId, permissions } = useAuthStore() as any;
   const {
     companies,
     employees,
@@ -92,31 +92,50 @@ export default function FinanceTab({
     reference_note: "",
   });
 
-  // Determine whether the current user can verify payments (Global Admin or ZAC Consultancy)
-  const canVerifyPayments = useMemo(() => {
+  const isGlobalAdmin = useMemo(() => {
     const me = (employees || []).find(
       (e: any) => Number(e.id) === Number(employeeId)
     );
-    const isGlobalAdmin =
+    return (
       role === "admin" ||
       me?.access_level === "admin" ||
-      (me?.company_roles || []).some((cr: any) => cr.access_level === "admin");
+      (me?.company_roles || []).some((cr: any) => cr.access_level === "admin")
+    );
+  }, [role, employeeId, employees]);
 
-    if (isGlobalAdmin) return true;
-    if (!me) return false;
+  // Dynamic payment verification authority: Global Admin or direct head/ops_manager
+  // of an active company with can_verify_payments = true
+  const canVerifyPayments = useMemo(() => {
+    if (isGlobalAdmin || permissions?.canVerifyPayments) return true;
+    const me = (employees || []).find(
+      (e: any) => Number(e.id) === Number(employeeId)
+    );
+    if (!me || me.is_active === false) return false;
 
-    const myCompanyIds = new Set<number>();
-    if (me.company_id) myCompanyIds.add(Number(me.company_id));
-    (me.company_roles || []).forEach((cr: any) => {
-      if (cr.company_id) myCompanyIds.add(Number(cr.company_id));
-    });
+    const verifierCompanyIds = new Set<number>(
+      (companies || [])
+        .filter(
+          (c: any) => c.status === "active" && c.can_verify_payments === true
+        )
+        .map((c: any) => Number(c.id))
+    );
+    if (verifierCompanyIds.size === 0) return false;
 
-    return (companies || []).some((c: any) => {
-      if (!myCompanyIds.has(Number(c.id))) return false;
-      const key = String(c.slug || c.name || "").toLowerCase();
-      return key.includes("consultancy");
-    });
-  }, [role, employeeId, employees, companies]);
+    if (
+      me.company_id != null &&
+      verifierCompanyIds.has(Number(me.company_id)) &&
+      (me.access_level === "head" || me.access_level === "ops_manager")
+    ) {
+      return true;
+    }
+
+    return (me.company_roles || []).some(
+      (cr: any) =>
+        cr.company_id != null &&
+        verifierCompanyIds.has(Number(cr.company_id)) &&
+        (cr.access_level === "head" || cr.access_level === "ops_manager")
+    );
+  }, [isGlobalAdmin, permissions, employeeId, employees, companies]);
 
   // All incoming client payments linked to this project (direct project_id or via invoice_id)
   const projectInvoiceIds = useMemo(() => {
@@ -293,7 +312,7 @@ export default function FinanceTab({
       await fetchAllData?.();
       setTrackerFeedback({
         type: "success",
-        text: "Payment logged and queued for verification by Global Admin or ZAC Consultancy.",
+        text: "Payment logged and queued for verification by Global Admin or Authorized Finance Team.",
       });
     } catch (err: any) {
       setTrackerFeedback({
@@ -334,7 +353,7 @@ export default function FinanceTab({
   };
 
   const handleDeleteClientPayment = async (paymentId: number) => {
-    if (!canVerifyPayments) return;
+    if (!isGlobalAdmin) return;
     if (!window.confirm("Delete this unverified payment entry?")) return;
     setVerifyingId(paymentId);
     setTrackerFeedback(null);
@@ -440,7 +459,7 @@ export default function FinanceTab({
                   </>
                 ) : (
                   <>
-                    <Lock className="h-3.5 w-3.5" /> View Only (ZAC Consultancy Verifies)
+                    <Lock className="h-3.5 w-3.5" /> View Only (Authorized Finance Team Verifies)
                   </>
                 )}
               </span>
@@ -751,9 +770,9 @@ export default function FinanceTab({
                               Ref: {p.reference_note}
                             </span>
                           )}
-                          {p.is_verified && verifier && (
+                          {p.is_verified && (
                             <span className="text-emerald-700 font-medium">
-                              Verified by {verifier.name}
+                              Verified by {verifier?.name || "Authorized Finance Team"}
                             </span>
                           )}
                         </div>
@@ -790,21 +809,23 @@ export default function FinanceTab({
                                 )}
                                 Verify
                               </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleDeleteClientPayment(p.id)}
-                                title="Delete unverified entry"
-                                className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              {isGlobalAdmin && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDeleteClientPayment(p.id)}
+                                  title="Delete unverified entry"
+                                  className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             </>
                           )
                         ) : (
                           !p.is_verified && (
                             <span className="text-[11px] font-medium text-slate-400">
-                              Awaiting Consultancy
+                              Awaiting Finance Verification
                             </span>
                           )
                         )}
@@ -1412,15 +1433,17 @@ export default function FinanceTab({
                                   >
                                     <Edit2 className="h-4 w-4" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDeleteProjectPayment(p.id)
-                                    }
-                                    className="text-slate-400 hover:text-red-600 transition-colors p-2 opacity-0 group-hover:opacity-100"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
+                                  {isGlobalAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteProjectPayment(p.id)
+                                      }
+                                      className="text-slate-400 hover:text-red-600 transition-colors p-2 opacity-0 group-hover:opacity-100"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             );

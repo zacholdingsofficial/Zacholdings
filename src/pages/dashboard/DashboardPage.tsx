@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertCircle,
+  ArrowRight,
   Briefcase,
   Building2,
   Check,
@@ -12,22 +13,32 @@ import {
   Clock,
   Edit3,
   FileText,
+  FolderKanban,
   Globe,
   ImagePlus,
+  Layers,
+  ListTodo,
   Loader2,
   LogIn,
   Megaphone,
+  PauseCircle,
   Phone,
   Plus,
   Receipt,
   Search,
   ShieldCheck,
+  Tags,
   Trash2,
+  TrendingUp,
   UserRound,
   Wallet,
   X,
 } from "lucide-react";
-import { useAuthStore } from "../../store/authStore";
+import {
+  getRoleLabel,
+  getSubtreeCompanyIds,
+  useAuthStore,
+} from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
 import { supabase } from "../../supabase";
 
@@ -44,7 +55,10 @@ type CompanyFormState = {
   website_url: string;
   logo_url: string;
   business_type: string;
+  status: "active" | "on_hold";
+  parent_company_id: string;
   allow_head_finance: boolean;
+  can_verify_payments: boolean;
 };
 
 const buildCompanySnapshot = (
@@ -65,10 +79,20 @@ const buildCompanySnapshot = (
       isCustomType && customLabel.trim()
         ? `custom:${customLabel.trim()}`
         : form.business_type,
+    status: form.status,
+    parent_company_id: form.parent_company_id || "",
     allow_head_finance: Boolean(form.allow_head_finance),
+    can_verify_payments: Boolean(form.can_verify_payments),
     hasLogoFile,
     logoRemovedFromOriginal,
   });
+
+const slugify = (val: string) =>
+  val
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
 
 const compressImage = async (
   file: File,
@@ -123,6 +147,14 @@ const compressImage = async (
 
 const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
+const SOURCE_LABELS: Record<string, string> = {
+  manual: "Manual Entry",
+  radix_app: "RADIX App",
+  meta_ads: "Meta Ads",
+  website: "Website",
+  referral: "Referral",
+};
+
 const inputCls =
   "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base font-medium text-[#0f172a] placeholder:text-slate-400 outline-none transition sm:text-sm focus:border-[#1f2f7a] focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
 const btnPrimary =
@@ -139,6 +171,44 @@ const Field = ({ label, children }: { label: string; children: ReactNode }) => (
   <label className="grid gap-1.5 text-xs font-semibold text-slate-600">
     <span>{label}</span>
     {children}
+  </label>
+);
+
+const ToggleRow = ({
+  title,
+  description,
+  checked,
+  onChange,
+  activeColor = "bg-[#1f2f7a]",
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (val: boolean) => void;
+  activeColor?: string;
+}) => (
+  <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#f8fafc] p-4 transition hover:bg-slate-100/70">
+    <div>
+      <p className="text-sm font-semibold text-[#0f172a]">{title}</p>
+      <p className="mt-0.5 text-xs text-slate-500">{description}</p>
+    </div>
+    <span
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+        checked ? activeColor : "bg-slate-300"
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+          checked ? "translate-x-6" : "translate-x-1"
+        }`}
+      />
+    </span>
+    <input
+      type="checkbox"
+      className="sr-only"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+    />
   </label>
 );
 
@@ -284,6 +354,7 @@ export default function DashboardPage() {
   } = useAuthStore();
   const {
     companies,
+    businessTypes,
     employees,
     projects,
     tasks,
@@ -293,8 +364,25 @@ export default function DashboardPage() {
     announcements,
     notifications,
     projectRevenueSummary,
+    paymentVerificationQueue,
+    marketingLeads,
     fetchAllData,
   } = useDataStore();
+
+  const isAdmin = role === "admin";
+  const isHead = role === "head";
+  const isOpsManager = role === "ops_manager";
+  const isMarketing = role === "marketing_central";
+  const isStaff = role === "user";
+
+  const activeCompanyId = isAdmin
+    ? activeWorkspace
+    : isMarketing
+    ? null
+    : activeWorkspace || companyId;
+  const currentCompany = companies.find(
+    (c: any) => c.id?.toString() === activeCompanyId?.toString()
+  );
 
   // Directory & Company modal state
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -305,6 +393,20 @@ export default function DashboardPage() {
   const [companyError, setCompanyError] = useState("");
   const [confirmDeleteCompany, setConfirmDeleteCompany] = useState(false);
   const [directoryQuery, setDirectoryQuery] = useState("");
+  const [directoryStatusFilter, setDirectoryStatusFilter] = useState<
+    "all" | "active" | "on_hold"
+  >("all");
+
+  // Workspace Types CRUD Modal (Global Admin only)
+  const [isTypesModalOpen, setIsTypesModalOpen] = useState(false);
+  const [newTypeLabel, setNewTypeLabel] = useState("");
+  const [newTypeSlug, setNewTypeSlug] = useState("");
+  const [newTypeSlugTouched, setNewTypeSlugTouched] = useState(false);
+  const [editingTypeSlug, setEditingTypeSlug] = useState<string | null>(null);
+  const [editingTypeLabel, setEditingTypeLabel] = useState("");
+  const [pendingDeleteTypeSlug, setPendingDeleteTypeSlug] = useState<string | null>(null);
+  const [typesBusy, setTypesBusy] = useState(false);
+  const [typesError, setTypesError] = useState("");
 
   // Announcements state
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
@@ -318,8 +420,7 @@ export default function DashboardPage() {
   const [activeAnnouncementIndex, setActiveAnnouncementIndex] = useState(0);
   const [isSavingAnnouncement, setIsSavingAnnouncement] = useState(false);
 
-  // Business types
-  const [businessTypes, setBusinessTypes] = useState<{ slug: string; label: string }[]>([]);
+  // Inline custom type in Edit Company modal
   const [showCustomTypeInput, setShowCustomTypeInput] = useState(false);
   const [customTypeLabel, setCustomTypeLabel] = useState("");
 
@@ -355,7 +456,10 @@ export default function DashboardPage() {
     website_url: "",
     logo_url: "",
     business_type: "normal",
+    status: "active",
+    parent_company_id: "",
     allow_head_finance: true,
+    can_verify_payments: false,
   });
 
   const showNotice = (msg: string) => {
@@ -392,12 +496,6 @@ export default function DashboardPage() {
     announcementForm.title.trim().length > 0 &&
     announcementForm.content.trim().length > 0;
 
-  const isAdmin = role === "admin";
-  const activeCompanyId = isAdmin ? activeWorkspace : activeWorkspace || companyId;
-  const currentCompany = companies.find(
-    (c: any) => c.id?.toString() === activeCompanyId?.toString()
-  );
-
   const visibleAnnouncements = announcements.filter((a: any) => {
     const tid = a.target_company_id ?? a.company_id;
     return !tid || tid?.toString() === activeCompanyId?.toString();
@@ -416,47 +514,86 @@ export default function DashboardPage() {
     user?.email?.split("@")[0] ||
     "User";
 
-  // Centralized verification permission (Global Admin or ZAC Consultancy)
+  // Parent-child company subtree IDs when Head views their division
+  const headSubtreeIds = useMemo<number[]>(() => {
+    if (!isHead || !activeCompanyId) return [];
+    return getSubtreeCompanyIds(companies, Number(activeCompanyId));
+  }, [isHead, activeCompanyId, companies]);
+
+  const allowedFinanceCompanyIds = useMemo<number[]>(() => {
+    if (isAdmin) return companies.map((c: any) => Number(c.id));
+    if (!isHead) return [];
+    return headSubtreeIds.filter((cid) => {
+      const c = companies.find((item: any) => Number(item.id) === cid);
+      return c && c.allow_head_finance !== false;
+    });
+  }, [isAdmin, isHead, headSubtreeIds, companies]);
+
+  // Dynamic payment verification authority: Global Admin OR direct head/ops_manager
+  // of any ACTIVE company where can_verify_payments = true (zero hardcoded names)
   const canVerifyPayments = useMemo(() => {
-    const isGlobalAdmin =
-      isAdmin ||
-      currentEmployee?.access_level === "admin" ||
-      (currentEmployee?.company_roles || []).some(
-        (cr: any) => cr.access_level === "admin"
-      );
-    if (isGlobalAdmin) return true;
-    if (!currentEmployee) return false;
+    if (isAdmin || permissions?.canVerifyPayments) return true;
+    if (isStaff || isMarketing || !currentEmployee) return false;
 
-    const myCompanyIds = new Set<number>();
-    if (currentEmployee.company_id)
-      myCompanyIds.add(Number(currentEmployee.company_id));
-    (currentEmployee.company_roles || []).forEach((cr: any) => {
-      if (cr.company_id) myCompanyIds.add(Number(cr.company_id));
-    });
+    const verifierCompanyIds = new Set<number>(
+      companies
+        .filter((c: any) => c.status === "active" && c.can_verify_payments === true)
+        .map((c: any) => Number(c.id))
+    );
+    if (verifierCompanyIds.size === 0) return false;
 
-    return companies.some((c: any) => {
-      if (!myCompanyIds.has(Number(c.id))) return false;
-      const key = String(c.slug || c.name || "").toLowerCase();
-      return key.includes("consultancy");
-    });
-  }, [isAdmin, currentEmployee, companies]);
+    if (
+      currentEmployee.company_id != null &&
+      verifierCompanyIds.has(Number(currentEmployee.company_id)) &&
+      (currentEmployee.access_level === "head" ||
+        currentEmployee.access_level === "ops_manager")
+    ) {
+      return true;
+    }
+
+    return (currentEmployee.company_roles || []).some(
+      (cr: any) =>
+        cr.company_id != null &&
+        verifierCompanyIds.has(Number(cr.company_id)) &&
+        (cr.access_level === "head" || cr.access_level === "ops_manager")
+    );
+  }, [isAdmin, permissions, isStaff, isMarketing, currentEmployee, companies]);
 
   const showRevenueRollup =
-    isAdmin ||
-    (role === "head" && permissions?.canViewFinancials !== false) ||
-    canVerifyPayments;
+    isAdmin || (isHead && allowedFinanceCompanyIds.length > 0);
+  const showVerificationQueueOnly = !showRevenueRollup && canVerifyPayments;
 
-  // Revenue Tracker Rollup computation
+  // Non-archived projects helper
+  const activeProjectsOnly = useMemo(
+    () => projects.filter((p: any) => !p.is_archived),
+    [projects]
+  );
+
+  // Active employees helper
+  const activeEmployeesOnly = useMemo(
+    () => employees.filter((e: any) => e.is_active !== false),
+    [employees]
+  );
+
+  // Revenue Tracker Rollup computation (admin or head with finance-enabled companies)
   const scopedRevenueRows = useMemo(() => {
+    if (!showRevenueRollup) return [];
+
+    const matchScope = (cid: any) => {
+      const cNum = Number(cid);
+      if (isAdmin) {
+        return activeWorkspace ? cNum === Number(activeWorkspace) : true;
+      }
+      return allowedFinanceCompanyIds.includes(cNum);
+    };
+
     const rows = (projectRevenueSummary || []).filter((row: any) =>
-      activeCompanyId
-        ? String(row.company_id) === String(activeCompanyId)
-        : true
+      matchScope(row.company_id)
     );
     if (rows.length > 0) return rows;
 
-    const relevantProjects = projects.filter((p: any) =>
-      activeCompanyId ? String(p.company_id) === String(activeCompanyId) : true
+    const relevantProjects = activeProjectsOnly.filter((p: any) =>
+      matchScope(p.company_id)
     );
     return relevantProjects.map((p: any) => {
       const pPays = (invoicePayments || []).filter(
@@ -495,7 +632,15 @@ export default function DashboardPage() {
         balance_due: Math.max(0, contract - advVerified - milestonesVerified),
       };
     });
-  }, [projectRevenueSummary, projects, invoicePayments, activeCompanyId]);
+  }, [
+    showRevenueRollup,
+    isAdmin,
+    activeWorkspace,
+    allowedFinanceCompanyIds,
+    projectRevenueSummary,
+    activeProjectsOnly,
+    invoicePayments,
+  ]);
 
   const revenueTotals = useMemo(
     () =>
@@ -512,46 +657,156 @@ export default function DashboardPage() {
     [scopedRevenueRows]
   );
 
-  const pendingPaymentsQueue = useMemo(
-    () =>
-      (invoicePayments || [])
-        .filter((ip: any) => {
-          if (ip.is_verified) return false;
-          if (activeCompanyId)
-            return String(ip.company_id) === String(activeCompanyId);
-          return true;
-        })
-        .sort(
-          (a: any, b: any) =>
-            new Date(b.payment_date || b.created_at || 0).getTime() -
-            new Date(a.payment_date || a.created_at || 0).getTime()
-        ),
-    [invoicePayments, activeCompanyId]
-  );
+  // Payment Verification Queue (uses safe read-only view so cross-company ops_manager
+  // can see company name, project name, invoice number/total/due date cleanly)
+  const pendingPaymentsQueue = useMemo(() => {
+    const queueSource =
+      (paymentVerificationQueue || []).length > 0
+        ? paymentVerificationQueue.map((q: any) => ({
+            id: q.payment_id,
+            company_id: q.company_id,
+            company_name: q.company_name,
+            project_id: q.project_id,
+            project_name: q.project_name,
+            invoice_number: q.invoice_number,
+            invoice_total: q.invoice_total,
+            invoice_due_date: q.invoice_due_date,
+            amount: q.amount,
+            payment_date: q.payment_date,
+            payment_method: q.payment_method,
+            payment_category: q.payment_category,
+            reference_note: q.reference_note,
+            is_verified: q.is_verified,
+            created_at: q.created_at,
+          }))
+        : (invoicePayments || []).map((ip: any) => ({
+            ...ip,
+            company_name: companies.find(
+              (c: any) => String(c.id) === String(ip.company_id)
+            )?.name,
+            project_name: projects.find(
+              (p: any) => String(p.id) === String(ip.project_id)
+            )?.name,
+          }));
+
+    return queueSource
+      .filter((pay: any) => {
+        if (pay.is_verified) return false;
+        // Global Admin inside a single workspace scopes to that workspace;
+        // Global Admin on Global View and non-admin verifiers see ALL group pending payments.
+        if (isAdmin && activeWorkspace) {
+          return String(pay.company_id) === String(activeWorkspace);
+        }
+        return true;
+      })
+      .sort(
+        (a: any, b: any) =>
+          new Date(b.payment_date || b.created_at || 0).getTime() -
+          new Date(a.payment_date || a.created_at || 0).getTime()
+      );
+  }, [
+    paymentVerificationQueue,
+    invoicePayments,
+    companies,
+    projects,
+    isAdmin,
+    activeWorkspace,
+  ]);
 
   // Operational shortcut counts
   const pendingReviewTasksCount = useMemo(
     () =>
-      (tasks || []).filter((t: any) => {
-        if (t.status !== "pending_review") return false;
-        if (!activeCompanyId) return true;
-        const proj = projects.find(
-          (p: any) => String(p.id) === String(t.project_id)
-        );
-        const cid = t.company_id || proj?.company_id;
-        return !cid || String(cid) === String(activeCompanyId);
-      }).length,
-    [tasks, projects, activeCompanyId]
+      isMarketing
+        ? 0
+        : (tasks || []).filter((t: any) => {
+            if (t.status !== "pending_review") return false;
+            if (!activeCompanyId) return true;
+            const proj = projects.find(
+              (p: any) => String(p.id) === String(t.project_id)
+            );
+            const cid = t.company_id || proj?.company_id;
+            if (isHead) return !cid || headSubtreeIds.includes(Number(cid));
+            return !cid || String(cid) === String(activeCompanyId);
+          }).length,
+    [isMarketing, isHead, headSubtreeIds, tasks, projects, activeCompanyId]
   );
 
   const unreadSlaAlertsCount = useMemo(
     () =>
-      (notifications || []).filter(
-        (n: any) =>
-          !n.is_read && (n.type === "sla_red" || n.type === "sla_yellow")
-      ).length,
-    [notifications]
+      isStaff || isMarketing
+        ? 0
+        : (notifications || []).filter(
+            (n: any) =>
+              !n.is_read && (n.type === "sla_red" || n.type === "sla_yellow")
+          ).length,
+    [isStaff, isMarketing, notifications]
   );
+
+  // Staff personal task stats
+  const myTaskCounts = useMemo(() => {
+    if (!isStaff) return { todo: 0, inProgress: 0, pendingReview: 0, overdue: 0 };
+    const today = new Date().toLocaleDateString("en-CA");
+    const mine = (tasks || []).filter(
+      (t: any) => Number(t.assignee_id) === Number(employeeId)
+    );
+    return {
+      todo: mine.filter((t: any) => (t.status || "todo") === "todo").length,
+      inProgress: mine.filter((t: any) => t.status === "in_progress").length,
+      pendingReview: mine.filter((t: any) => t.status === "pending_review").length,
+      overdue: mine.filter(
+        (t: any) => t.status !== "approved" && t.deadline && t.deadline < today
+      ).length,
+    };
+  }, [isStaff, tasks, employeeId]);
+
+  // Marketing Ad ROI stats (from sanitized leads_marketing_roi view)
+  const marketingStats = useMemo(() => {
+    if (!isMarketing) return null;
+    const rows = marketingLeads || [];
+    const total = rows.length;
+    const editableMine = rows.filter(
+      (r: any) => r.is_mine && r.status === "new_lead"
+    ).length;
+    const converted = rows.filter((r: any) => r.status === "converted").length;
+    const pipelineValue = rows
+      .filter((r: any) => r.status !== "lost")
+      .reduce((s: number, r: any) => s + Number(r.expected_value || 0), 0);
+
+    const bySourceMap = new Map<string, { total: number; converted: number }>();
+    const byCompanyMap = new Map<
+      string,
+      { name: string; total: number; converted: number; value: number }
+    >();
+
+    for (const row of rows) {
+      const src = row.source || "manual";
+      const srcEntry = bySourceMap.get(src) || { total: 0, converted: 0 };
+      srcEntry.total += 1;
+      if (row.status === "converted") srcEntry.converted += 1;
+      bySourceMap.set(src, srcEntry);
+
+      const cid = String(row.company_id);
+      const compEntry = byCompanyMap.get(cid) || {
+        name: row.company_name || `Company #${cid}`,
+        total: 0,
+        converted: 0,
+        value: 0,
+      };
+      compEntry.total += 1;
+      if (row.status === "converted") compEntry.converted += 1;
+      if (row.status !== "lost") compEntry.value += Number(row.expected_value || 0);
+      byCompanyMap.set(cid, compEntry);
+    }
+
+    return {
+      total,
+      editableMine,
+      converted,
+      pipelineValue,
+      bySource: Array.from(bySourceMap.entries()).sort((a, b) => b[1].total - a[1].total),
+      byCompany: Array.from(byCompanyMap.values()).sort((a, b) => b.total - a.total),
+    };
+  }, [isMarketing, marketingLeads]);
 
   const resetLogoState = () => {
     setLogoFile(null);
@@ -569,6 +824,18 @@ export default function DashboardPage() {
     setEditingCompany(null);
     setInitialCompanySnapshot(null);
     resetLogoState();
+  };
+
+  const closeTypesModal = () => {
+    if (typesBusy) return;
+    setIsTypesModalOpen(false);
+    setNewTypeLabel("");
+    setNewTypeSlug("");
+    setNewTypeSlugTouched(false);
+    setEditingTypeSlug(null);
+    setEditingTypeLabel("");
+    setPendingDeleteTypeSlug(null);
+    setTypesError("");
   };
 
   const closeAnnouncementModal = () => {
@@ -596,7 +863,8 @@ export default function DashboardPage() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (isActivityModalOpen) setIsActivityModalOpen(false);
+      if (isTypesModalOpen && !typesBusy) closeTypesModal();
+      else if (isActivityModalOpen) setIsActivityModalOpen(false);
       else if (isAnnouncementModalOpen && !isSavingAnnouncement)
         closeAnnouncementModal();
       else if (isCompanyModalOpen && saveStatus === "idle")
@@ -605,20 +873,14 @@ export default function DashboardPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    isTypesModalOpen,
+    typesBusy,
     isActivityModalOpen,
     isAnnouncementModalOpen,
     isSavingAnnouncement,
     isCompanyModalOpen,
     saveStatus,
   ]);
-
-  useEffect(() => {
-    const fetchTypes = async () => {
-      const { data } = await supabase.from("business_types").select("*");
-      if (data) setBusinessTypes(data);
-    };
-    void fetchTypes();
-  }, []);
 
   useEffect(() => {
     if (visibleAnnouncements.length > 1) {
@@ -660,12 +922,114 @@ export default function DashboardPage() {
     }
   };
 
+  /* ---------------- Workspace Types CRUD (Global Admin) ---------------- */
+
+  const handleAddWorkspaceType = async () => {
+    const label = newTypeLabel.trim();
+    const slug = slugify(newTypeSlug || label);
+    if (!label || !slug) {
+      setTypesError("Enter a valid workspace type name.");
+      return;
+    }
+    setTypesBusy(true);
+    setTypesError("");
+    try {
+      const { error } = await supabase
+        .from("business_types")
+        .insert([{ slug, label }]);
+      if (error) {
+        throw new Error(
+          error.code === "23505"
+            ? `A workspace type with slug "${slug}" already exists.`
+            : error.message
+        );
+      }
+      setNewTypeLabel("");
+      setNewTypeSlug("");
+      setNewTypeSlugTouched(false);
+      await fetchAllData();
+      showNotice("Workspace type added.");
+    } catch (err: any) {
+      setTypesError(err.message || "Could not add workspace type.");
+    } finally {
+      setTypesBusy(false);
+    }
+  };
+
+  const handleSaveWorkspaceTypeLabel = async (slug: string) => {
+    const label = editingTypeLabel.trim();
+    if (!label) {
+      setTypesError("Label cannot be empty.");
+      return;
+    }
+    setTypesBusy(true);
+    setTypesError("");
+    try {
+      const { error } = await supabase
+        .from("business_types")
+        .update({ label })
+        .eq("slug", slug);
+      if (error) throw error;
+      setEditingTypeSlug(null);
+      setEditingTypeLabel("");
+      await fetchAllData();
+      showNotice("Workspace type updated.");
+    } catch (err: any) {
+      setTypesError(err.message || "Could not update workspace type.");
+    } finally {
+      setTypesBusy(false);
+    }
+  };
+
+  const handleDeleteWorkspaceType = async (slug: string) => {
+    const inUseCount = companies.filter(
+      (c: any) => c.business_type === slug
+    ).length;
+    if (inUseCount > 0) {
+      setTypesError(
+        `Cannot delete: ${inUseCount} compan${
+          inUseCount === 1 ? "y uses" : "ies use"
+        } this workspace type. Reassign them first.`
+      );
+      setPendingDeleteTypeSlug(null);
+      return;
+    }
+    setTypesBusy(true);
+    setTypesError("");
+    try {
+      const { error } = await supabase
+        .from("business_types")
+        .delete()
+        .eq("slug", slug);
+      if (error) throw error;
+      setPendingDeleteTypeSlug(null);
+      await fetchAllData();
+      showNotice("Workspace type deleted.");
+    } catch (err: any) {
+      setTypesError(err.message || "Could not delete workspace type.");
+    } finally {
+      setTypesBusy(false);
+    }
+  };
+
   /* ---------------- Company Actions ---------------- */
+
+  const eligibleParentCompanies = useMemo(() => {
+    if (!isCompanyModalOpen) return [];
+    const excluded = editingCompany?.id
+      ? new Set(getSubtreeCompanyIds(companies, Number(editingCompany.id)))
+      : new Set<number>();
+    return companies.filter((c: any) => !excluded.has(Number(c.id)));
+  }, [isCompanyModalOpen, editingCompany, companies]);
 
   const openAddCompany = () => {
     setCompanyModalMode("add");
     setEditingCompany(null);
     resetLogoState();
+    const defaultType =
+      businessTypes.find((t: any) => t.slug === "normal")?.slug ||
+      businessTypes[0]?.slug ||
+      "normal";
     const draft: CompanyFormState = {
       name: "",
       slug: "",
@@ -674,8 +1038,11 @@ export default function DashboardPage() {
       phone: "",
       website_url: "",
       logo_url: "",
-      business_type: "normal",
+      business_type: defaultType,
+      status: "active",
+      parent_company_id: "",
       allow_head_finance: true,
+      can_verify_payments: false,
     };
     setCompanyFormData(draft);
     setInitialCompanySnapshot(buildCompanySnapshot(draft, false, false, false, ""));
@@ -695,7 +1062,13 @@ export default function DashboardPage() {
       website_url: company.website_url || "",
       logo_url: company.logo_url || "",
       business_type: company.business_type || "normal",
+      status: company.status === "on_hold" ? "on_hold" : "active",
+      parent_company_id:
+        company.parent_company_id != null
+          ? String(company.parent_company_id)
+          : "",
       allow_head_finance: company.allow_head_finance ?? true,
+      can_verify_payments: Boolean(company.can_verify_payments),
     };
     setCompanyFormData(draft);
     setInitialCompanySnapshot(buildCompanySnapshot(draft, false, false, false, ""));
@@ -743,9 +1116,7 @@ export default function DashboardPage() {
 
     try {
       if (showCustomTypeInput && customTypeLabel.trim()) {
-        const newSlug = customTypeLabel
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, "_");
+        const newSlug = slugify(customTypeLabel);
         const { error: typeError } = await supabase
           .from("business_types")
           .insert([{ slug: newSlug, label: customTypeLabel.trim() }]);
@@ -753,10 +1124,6 @@ export default function DashboardPage() {
           throw new Error(`Type error: ${typeError.message}`);
         }
         finalBusinessType = newSlug;
-        setBusinessTypes((prev) => [
-          ...prev,
-          { slug: newSlug, label: customTypeLabel.trim() },
-        ]);
       }
 
       if (logoFile || (removeLogo && editingCompany?.logo_url)) {
@@ -799,7 +1166,12 @@ export default function DashboardPage() {
         website_url: companyFormData.website_url.trim(),
         logo_url: finalLogoUrl,
         business_type: finalBusinessType,
+        status: companyFormData.status,
+        parent_company_id: companyFormData.parent_company_id
+          ? parseInt(companyFormData.parent_company_id, 10)
+          : null,
         allow_head_finance: companyFormData.allow_head_finance,
+        can_verify_payments: companyFormData.can_verify_payments,
       };
 
       if (companyModalMode === "add") {
@@ -826,7 +1198,7 @@ export default function DashboardPage() {
   };
 
   const handleDeleteCompany = async () => {
-    if (!editingCompany) return;
+    if (!editingCompany || !isAdmin) return;
     setSaveStatus("saving");
     setCompanyError("");
     try {
@@ -903,14 +1275,17 @@ export default function DashboardPage() {
   const overviewCompanies = isAdmin
     ? activeWorkspace
       ? companies.filter(
-          (c) => c.id?.toString() === activeWorkspace?.toString()
+          (c: any) => c.id?.toString() === activeWorkspace?.toString()
         )
       : companies
     : [];
+  const onHoldCompaniesCount = companies.filter(
+    (c: any) => c.status === "on_hold"
+  ).length;
   const overviewEmployees = isAdmin
     ? activeWorkspace
-      ? employees.filter(
-          (e) =>
+      ? activeEmployeesOnly.filter(
+          (e: any) =>
             e.company_id?.toString() === activeWorkspace?.toString() ||
             (e.company_roles &&
               e.company_roles.some(
@@ -918,33 +1293,35 @@ export default function DashboardPage() {
                   r.company_id?.toString() === activeWorkspace?.toString()
               ))
         )
-      : employees
+      : activeEmployeesOnly
     : [];
   const overviewProjects = isAdmin
     ? activeWorkspace
-      ? projects.filter(
-          (p) => p.company_id?.toString() === activeWorkspace?.toString()
+      ? activeProjectsOnly.filter(
+          (p: any) => p.company_id?.toString() === activeWorkspace?.toString()
         )
-      : projects
+      : activeProjectsOnly
     : [];
   const overviewPayroll = isAdmin
     ? salaryPayments
-        .filter((p) =>
+        .filter((p: any) =>
           activeWorkspace
             ? p.company_id?.toString() === activeWorkspace?.toString()
             : true
         )
-        .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0)
+        .reduce((sum: number, p: any) => sum + (parseFloat(p.amount) || 0), 0)
     : 0;
 
-  const workspaceProjects = projects.filter(
-    (p) => p.company_id?.toString() === activeCompanyId?.toString()
-  );
+  const workspaceProjects = activeProjectsOnly.filter((p: any) => {
+    if (!activeCompanyId) return false;
+    if (isHead) return headSubtreeIds.includes(Number(p.company_id));
+    return p.company_id?.toString() === activeCompanyId?.toString();
+  });
   const completedProjects = workspaceProjects.filter(
-    (p) => p.status?.toLowerCase() === "completed"
+    (p: any) => p.status?.toLowerCase() === "completed"
   ).length;
   const pendingProjects = workspaceProjects.filter(
-    (p) =>
+    (p: any) =>
       p.status?.toLowerCase() === "pending" ||
       p.status?.toLowerCase() === "in progress"
   ).length;
@@ -952,71 +1329,98 @@ export default function DashboardPage() {
     workspaceProjects.length - completedProjects - pendingProjects,
     0
   );
-  const workspaceEmployeesCount = employees.filter(
-    (e) =>
-      e.company_id?.toString() === activeCompanyId?.toString() ||
+  const workspaceEmployeesCount = activeEmployeesOnly.filter((e: any) => {
+    if (!activeCompanyId) return false;
+    const matchIds = isHead ? headSubtreeIds : [Number(activeCompanyId)];
+    return (
+      matchIds.includes(Number(e.company_id)) ||
       (e.company_roles &&
-        e.company_roles.some(
-          (r: any) => r.company_id?.toString() === activeCompanyId?.toString()
-        ))
-  ).length;
+        e.company_roles.some((r: any) => matchIds.includes(Number(r.company_id))))
+    );
+  }).length;
 
-  const myProjects = !isAdmin
-    ? projects.filter((p) => (p.assignee_ids || []).includes(employeeId))
+  const myChildDivisions = useMemo(() => {
+    if (!activeCompanyId || !isHead) return [];
+    return companies.filter(
+      (c: any) =>
+        Number(c.parent_company_id) === Number(activeCompanyId) &&
+        c.status === "active"
+    );
+  }, [activeCompanyId, isHead, companies]);
+
+  const myProjects = !isAdmin && !isMarketing
+    ? isStaff
+      ? activeProjectsOnly
+      : workspaceProjects
     : [];
-  const mySalaries = !isAdmin
-    ? salaryPayments
-        .filter((s) => s.employee_id === employeeId)
-        .sort(
-          (a, b) =>
-            new Date(b.payment_date).getTime() -
-            new Date(a.payment_date).getTime()
-        )
-    : [];
+  const mySalaries =
+    (isHead && allowedFinanceCompanyIds.length > 0)
+      ? salaryPayments
+          .filter((s: any) => s.employee_id === employeeId)
+          .sort(
+            (a: any, b: any) =>
+              new Date(b.payment_date).getTime() -
+              new Date(a.payment_date).getTime()
+          )
+      : [];
   const lastSalary = mySalaries[0];
 
-  const filteredCompanies = overviewCompanies.filter((c: any) =>
-    (c.name || "").toLowerCase().includes(directoryQuery.trim().toLowerCase())
-  );
+  const filteredCompanies = overviewCompanies.filter((c: any) => {
+    if (directoryStatusFilter !== "all" && c.status !== directoryStatusFilter) {
+      return false;
+    }
+    return (c.name || "")
+      .toLowerCase()
+      .includes(directoryQuery.trim().toLowerCase());
+  });
   const detailCompany: any =
     companies.find((c: any) => c.id?.toString() === selectedId) ||
     filteredCompanies[0] ||
     null;
+  const detailParentCompany = detailCompany?.parent_company_id
+    ? companies.find(
+        (c: any) => Number(c.id) === Number(detailCompany.parent_company_id)
+      )
+    : null;
+  const detailChildCompanies = detailCompany
+    ? companies.filter(
+        (c: any) => Number(c.parent_company_id) === Number(detailCompany.id)
+      )
+    : [];
   const detailEmployeeIds = detailCompany
-    ? employees
+    ? activeEmployeesOnly
         .filter(
-          (e) =>
+          (e: any) =>
             e.company_id === detailCompany.id ||
             (e.company_roles &&
               e.company_roles.some(
                 (r: any) => r.company_id === detailCompany.id
               ))
         )
-        .map((e) => e.id)
+        .map((e: any) => e.id)
     : [];
   const detailPayroll = salaryPayments
-    .filter((p) => detailEmployeeIds.includes(p.employee_id))
-    .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-  const detailPersonnel = detailCompany
-    ? employees.filter((e) => e.company_id === detailCompany.id).length
-    : 0;
+    .filter((p: any) => Number(p.company_id) === Number(detailCompany?.id))
+    .reduce((sum: number, p: any) => sum + (parseFloat(p.amount) || 0), 0);
+  const detailPersonnel = detailEmployeeIds.length;
   const detailOperations = detailCompany
-    ? projects.filter((p) => p.company_id === detailCompany.id).length
+    ? activeProjectsOnly.filter((p: any) => p.company_id === detailCompany.id)
+        .length
     : 0;
   const detailType = detailCompany
-    ? businessTypes.find((t) => t.slug === detailCompany.business_type)
+    ? businessTypes.find((t: any) => t.slug === detailCompany.business_type)
         ?.label || "Standard Corporate"
     : "";
   const detailProjects: any[] = detailCompany
-    ? projects
-        .filter((p) => p.company_id === detailCompany.id)
+    ? activeProjectsOnly
+        .filter((p: any) => p.company_id === detailCompany.id)
         .sort(
-          (a, b) =>
+          (a: any, b: any) =>
             new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         )
     : [];
   const detailTeam: any[] = detailCompany
-    ? employees.filter((e) => detailEmployeeIds.includes(e.id))
+    ? activeEmployeesOnly.filter((e: any) => detailEmployeeIds.includes(e.id))
     : [];
 
   const displayLogo =
@@ -1038,54 +1442,56 @@ export default function DashboardPage() {
           itemCompanyId?.toString() === activityFilterCompanyId
         );
       }
+      if (isHead) return headSubtreeIds.includes(Number(itemCompanyId));
       return itemCompanyId?.toString() === activeCompanyId?.toString();
     };
 
-    projects.forEach((p) => {
-      if (!isAdmin && !(p.assignee_ids || []).includes(employeeId)) return;
-      if (isAdmin && !isCompanyMatch(p.company_id)) return;
-      const compName =
-        companies.find((c) => c.id === p.company_id)?.name || "Subsidiary";
-      feed.push({
-        id: `proj_${p.id}`,
-        type: "Project",
-        title: isAdmin
-          ? `Project Created: ${p.name}`
-          : `Assigned Project: ${p.name}`,
-        desc: p.description || "Project record initialized.",
-        date: p.created_at || todayStr,
-        companyName: compName,
+    if (!isMarketing) {
+      activeProjectsOnly.forEach((p: any) => {
+        if (isStaff && !(p.assignee_ids || []).includes(employeeId)) return;
+        if ((isAdmin || isHead) && !isCompanyMatch(p.company_id)) return;
+        const compName =
+          companies.find((c: any) => c.id === p.company_id)?.name || "Subsidiary";
+        feed.push({
+          id: `proj_${p.id}`,
+          type: "Project",
+          title:
+            isAdmin || isHead
+              ? `Project Created: ${p.name}`
+              : `Assigned Project: ${p.name}`,
+          desc: p.description || "Project record initialized.",
+          date: p.created_at || todayStr,
+          companyName: compName,
+        });
       });
-    });
+    }
 
-    salaryPayments.forEach((p) => {
-      if (!isAdmin && p.employee_id !== employeeId) return;
-      const compId =
-        p.company_id ||
-        employees.find((e) => e.id === p.employee_id)?.company_id;
-      if (isAdmin && !isCompanyMatch(compId)) return;
-      const emp = employees.find((e) => e.id === p.employee_id);
-      const compName =
-        companies.find((c) => c.id === compId)?.name || "Subsidiary";
-      feed.push({
-        id: `pay_${p.id}`,
-        type: "Payment",
-        title: `Payout: ${money(parseFloat(p.amount || 0))}`,
-        desc: isAdmin
-          ? `Paid to ${emp?.name || "Employee"} (${p.payment_type || "Standard"})`
-          : `${p.payment_type || "Payout"} payment recorded.`,
-        date: p.created_at || p.payment_date || todayStr,
-        companyName: compName,
+    if (showRevenueRollup) {
+      salaryPayments.forEach((p: any) => {
+        const compId =
+          p.company_id ||
+          employees.find((e: any) => e.id === p.employee_id)?.company_id;
+        if (!isCompanyMatch(compId)) return;
+        const emp = employees.find((e: any) => e.id === p.employee_id);
+        const compName =
+          companies.find((c: any) => c.id === compId)?.name || "Subsidiary";
+        feed.push({
+          id: `pay_${p.id}`,
+          type: "Payment",
+          title: `Payout: ${money(parseFloat(p.amount || 0))}`,
+          desc: `Paid to ${emp?.name || "Employee"} (${p.payment_type || "Standard"})`,
+          date: p.created_at || p.payment_date || todayStr,
+          companyName: compName,
+        });
       });
-    });
+    }
 
     announcements.forEach((a: any) => {
       const tid = a.target_company_id ?? a.company_id;
-      if (!isAdmin && tid && tid?.toString() !== activeCompanyId?.toString())
-        return;
+      if (!isAdmin && tid && !isCompanyMatch(tid)) return;
       if (isAdmin && !isCompanyMatch(tid)) return;
       const compName = tid
-        ? companies.find((c) => c.id === tid)?.name || "Subsidiary"
+        ? companies.find((c: any) => c.id === tid)?.name || "Subsidiary"
         : "All Companies";
       feed.push({
         id: `ann_${a.id}`,
@@ -1106,7 +1512,7 @@ export default function DashboardPage() {
       )
         return;
       const compName = n.company_id
-        ? companies.find((c) => c.id === n.company_id)?.name || "Subsidiary"
+        ? companies.find((c: any) => c.id === n.company_id)?.name || "Subsidiary"
         : "Group";
       feed.push({
         id: `notif_${n.id}`,
@@ -1118,16 +1524,19 @@ export default function DashboardPage() {
       });
     });
 
-    if (isAdmin) {
-      (invoices || []).forEach((inv) => {
+    if (showRevenueRollup) {
+      (invoices || []).forEach((inv: any) => {
         if (!isCompanyMatch(inv.company_id)) return;
         const compName =
-          companies.find((c) => c.id === inv.company_id)?.name || "Subsidiary";
+          companies.find((c: any) => c.id === inv.company_id)?.name ||
+          "Subsidiary";
         feed.push({
           id: `inv_${inv.id}`,
           type: "Invoice",
           title: `Invoice ${inv.invoice_number}`,
-          desc: `${money(parseFloat(inv.total_amount || 0))} · Status: ${inv.status}`,
+          desc: `${money(parseFloat(inv.total_amount || 0))} · Status: ${
+            inv.status
+          }`,
           date: inv.created_at || inv.issue_date || todayStr,
           companyName: compName,
         });
@@ -1139,10 +1548,15 @@ export default function DashboardPage() {
       .slice(0, 50);
   }, [
     isAdmin,
+    isHead,
+    isMarketing,
+    isStaff,
+    headSubtreeIds,
+    showRevenueRollup,
     activeWorkspace,
     activeCompanyId,
     activityFilterCompanyId,
-    projects,
+    activeProjectsOnly,
     salaryPayments,
     announcements,
     notifications,
@@ -1176,17 +1590,26 @@ export default function DashboardPage() {
   });
 
   const announcementCompanies = (
-    isAdmin ? overviewCompanies : [currentCompany]
+    isAdmin
+      ? overviewCompanies
+      : isHead
+      ? companies.filter((c: any) => headSubtreeIds.includes(Number(c.id)))
+      : [currentCompany]
   ).filter(Boolean) as any[];
   const manageableAnnouncements = announcements.filter((a: any) => {
     const tid = a.target_company_id ?? a.company_id;
-    return isAdmin || tid?.toString() === activeCompanyId?.toString();
+    if (isAdmin) return true;
+    if (isHead) return tid != null && headSubtreeIds.includes(Number(tid));
+    return tid?.toString() === activeCompanyId?.toString();
   });
 
-  const scopeEyebrow =
-    isAdmin && !activeWorkspace
-      ? "ZAC HOLDINGS · GLOBAL"
-      : (currentCompany?.name || "WORKSPACE").toUpperCase();
+  const scopeEyebrow = isMarketing
+    ? "CENTRAL MARKETING · AD ROI"
+    : isAdmin && !activeWorkspace
+    ? "ZAC HOLDINGS · GLOBAL"
+    : `${(currentCompany?.name || "WORKSPACE").toUpperCase()}${
+        permissions?.isParentHeadRollup ? " · PARENT ROLL-UP" : ""
+      }`;
 
   const verifiedTotal = revenueTotals.advance + revenueTotals.milestones;
   const collectedPct =
@@ -1200,6 +1623,166 @@ export default function DashboardPage() {
           (revenueTotals.pending / revenueTotals.contract) * 100
         )
       : 0;
+
+  /* ---------------- Verification Queue Block Helper ---------------- */
+
+  const renderPendingVerificationQueue = (standalone = false) => {
+    if (!canVerifyPayments) return null;
+    if (!standalone && pendingPaymentsQueue.length === 0) return null;
+
+    return (
+      <div
+        className={
+          standalone
+            ? "space-y-4 rounded-2xl border border-amber-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6"
+            : "space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-4"
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck
+              size={standalone ? 18 : 14}
+              className="text-amber-700"
+              aria-hidden="true"
+            />
+            <div>
+              <p
+                className={
+                  standalone
+                    ? "text-base font-bold text-[#0f172a]"
+                    : "text-xs font-bold uppercase tracking-wider text-amber-900"
+                }
+              >
+                {standalone
+                  ? "Payment Verification Queue"
+                  : `Awaiting Verification (${pendingPaymentsQueue.length})`}
+              </p>
+              {standalone && (
+                <p className="text-xs font-medium text-slate-500">
+                  Authorized cross-company receipt verification across all active entities.
+                </p>
+              )}
+            </div>
+          </div>
+          {standalone && (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold tabular-nums text-amber-800">
+              {pendingPaymentsQueue.length} pending
+            </span>
+          )}
+        </div>
+
+        {standalone && revenueFeedback && (
+          <div
+            role={revenueFeedback.type === "error" ? "alert" : "status"}
+            className={`flex items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              revenueFeedback.type === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {revenueFeedback.type === "error" ? (
+                <AlertCircle size={14} className="shrink-0" />
+              ) : (
+                <Check size={14} className="shrink-0" />
+              )}
+              {revenueFeedback.text}
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setRevenueFeedback(null)}
+              className="p-0.5 opacity-60 hover:opacity-100"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {pendingPaymentsQueue.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-slate-200 bg-[#f8fafc] py-8 text-center text-xs font-medium text-slate-500">
+            All incoming receipts have been verified.
+          </p>
+        ) : (
+          <div
+            className={`max-h-72 divide-y overflow-y-auto ${
+              standalone ? "divide-slate-100" : "divide-amber-200/70"
+            } ${hideScroll}`}
+          >
+            {pendingPaymentsQueue.map((pay: any) => {
+              const isBusy = verifyingId === pay.id;
+              const invoiceMeta = pay.invoice_number
+                ? `Invoice ${pay.invoice_number}${
+                    pay.invoice_total != null
+                      ? ` (${money(Number(pay.invoice_total))})`
+                      : ""
+                  }${
+                    pay.invoice_due_date
+                      ? ` · Due ${new Date(
+                          pay.invoice_due_date
+                        ).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                        })}`
+                      : ""
+                  }`
+                : null;
+
+              return (
+                <div
+                  key={pay.id}
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold tabular-nums text-[#0f172a]">
+                        {money(Number(pay.amount || 0))}
+                      </span>
+                      <span className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                        {pay.payment_category || "milestone"}
+                      </span>
+                      {pay.payment_method && (
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {pay.payment_method}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-slate-600">
+                      {[
+                        pay.project_name ||
+                          (pay.project_id
+                            ? `Project #${pay.project_id}`
+                            : "Unlinked"),
+                        pay.company_name,
+                        invoiceMeta,
+                        pay.reference_note,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleVerifyPayment(pay.id)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                  >
+                    {isBusy ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <ShieldCheck size={14} />
+                    )}
+                    Verify
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   /* ================================================================== */
   /*  Render                                                             */
@@ -1227,7 +1810,7 @@ export default function DashboardPage() {
               Dashboard.
             </h1>
             <p className="mt-1.5 text-sm font-medium text-slate-500">
-              Signed in as {displayName}
+              Signed in as {displayName} · {getRoleLabel(role)}
             </p>
           </div>
 
@@ -1238,7 +1821,8 @@ export default function DashboardPage() {
                 onClick={() => navigate("/tasks")}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3.5 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
               >
-                {pendingReviewTasksCount} Task{pendingReviewTasksCount === 1 ? "" : "s"} Pending Review
+                {pendingReviewTasksCount} Task
+                {pendingReviewTasksCount === 1 ? "" : "s"} Pending Review
               </button>
             )}
             {unreadSlaAlertsCount > 0 && (
@@ -1247,16 +1831,38 @@ export default function DashboardPage() {
                 onClick={() => navigate("/pipeline")}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
               >
-                {unreadSlaAlertsCount} SLA Alert{unreadSlaAlertsCount === 1 ? "" : "s"}
+                {unreadSlaAlertsCount} SLA Alert
+                {unreadSlaAlertsCount === 1 ? "" : "s"}
               </button>
             )}
             {isAdmin && !activeWorkspace && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTypesError("");
+                    setIsTypesModalOpen(true);
+                  }}
+                  className={btnSecondary}
+                >
+                  <Tags size={15} /> Workspace Types
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddCompany}
+                  className={`${btnPrimary} w-full sm:w-auto`}
+                >
+                  <Plus size={16} /> Add Company
+                </button>
+              </>
+            )}
+            {isAdmin && activeWorkspace && currentCompany && (
               <button
                 type="button"
-                onClick={openAddCompany}
-                className={`${btnPrimary} w-full sm:w-auto`}
+                onClick={() => openEditCompany(currentCompany)}
+                className={btnSecondary}
               >
-                <Plus size={16} /> Add Company
+                <Edit3 size={15} /> Edit Company
               </button>
             )}
           </div>
@@ -1311,6 +1917,139 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* ---------------- CENTRAL MARKETING AD ROI VIEW ---------------- */}
+        {isMarketing && marketingStats && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Tracked Leads
+                </p>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
+                  {marketingStats.total}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  My New Leads (Editable)
+                </p>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#1d4ed8]">
+                  {marketingStats.editableMine}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Converted
+                </p>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-700">
+                  {marketingStats.converted}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Est. Pipeline Value
+                </p>
+                <p className="mt-1.5 truncate text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
+                  {money(marketingStats.pipelineValue)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-5 lg:grid-cols-2">
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-[#0f172a]">
+                    <TrendingUp size={17} className="text-[#1f2f7a]" />
+                    Performance by Source
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/pipeline")}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#1f2f7a] hover:underline"
+                  >
+                    Open Leads <ArrowRight size={13} />
+                  </button>
+                </div>
+                {marketingStats.bySource.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">
+                    No campaign leads tracked yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {marketingStats.bySource.map(([src, stats]) => {
+                      const pct =
+                        stats.total > 0
+                          ? Math.round((stats.converted / stats.total) * 100)
+                          : 0;
+                      return (
+                        <div
+                          key={src}
+                          className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#f8fafc] px-4 py-3"
+                        >
+                          <div>
+                            <p className="text-sm font-bold text-[#0f172a]">
+                              {SOURCE_LABELS[src] || src}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {stats.converted} converted of {stats.total} leads
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-[#eff5ff] px-2.5 py-1 text-xs font-bold tabular-nums text-[#1d4ed8]">
+                            {pct}% CVR
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-[#0f172a]">
+                    <Building2 size={17} className="text-[#1f2f7a]" />
+                    Leads by Active Company
+                  </h2>
+                  <FolderKanban size={16} className="text-slate-400" />
+                </div>
+                {marketingStats.byCompany.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">
+                    No company lead activity yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {marketingStats.byCompany.map((comp) => {
+                      const pct =
+                        comp.total > 0
+                          ? Math.round((comp.converted / comp.total) * 100)
+                          : 0;
+                      return (
+                        <div
+                          key={comp.name}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#f8fafc] px-4 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-[#0f172a]">
+                              {comp.name}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {comp.total} leads · {money(comp.value)} est.
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold tabular-nums text-emerald-700">
+                            {pct}% won
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* ---------------- GLOBAL ADMIN KPI STRIP ---------------- */}
         {isAdmin && !activeWorkspace && (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
@@ -1328,10 +2067,15 @@ export default function DashboardPage() {
               <p className="mt-1.5 text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
                 {overviewCompanies.length}
               </p>
+              {onHoldCompaniesCount > 0 && (
+                <p className="mt-1 text-[11px] font-medium text-amber-700">
+                  {onHoldCompaniesCount} on hold
+                </p>
+              )}
             </div>
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Employees
+                Active Employees
               </p>
               <p className="mt-1.5 text-xl font-bold tabular-nums text-[#0f172a] sm:text-2xl">
                 {overviewEmployees.length}
@@ -1348,11 +2092,12 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* ---------------- ADMIN IN WORKSPACE KPI STRIP ---------------- */}
         {isAdmin && activeWorkspace && (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Employees
+                Active Employees
               </p>
               <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
                 {workspaceEmployeesCount}
@@ -1360,7 +2105,7 @@ export default function DashboardPage() {
             </div>
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Total Projects
+                Active Projects
               </p>
               <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
                 {workspaceProjects.length}
@@ -1385,48 +2130,113 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {!isAdmin && (
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:flex sm:items-center sm:justify-between">
-            {lastSalary ? (
-              <>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Latest Payout
-                  </p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums text-[#0f172a] sm:text-3xl">
-                    {money(parseFloat(lastSalary.amount) || 0)}
-                  </p>
-                  <p className="mt-1 text-xs font-medium text-slate-500">
-                    Paid on{" "}
-                    {new Date(lastSalary.payment_date).toLocaleDateString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </p>
-                </div>
-                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-700 sm:mt-0">
-                  Disbursed
-                </span>
-              </>
-            ) : (
-              <>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Payout Status
-                  </p>
-                  <p className="mt-1 text-sm font-medium text-slate-600">
-                    No payout records available yet.
-                  </p>
-                </div>
-                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#f8fafc] px-3 py-1 text-xs font-bold uppercase tracking-wider text-slate-600 sm:mt-0">
-                  <Clock size={12} /> Pending
-                </span>
-              </>
-            )}
+        {/* ---------------- HEAD / OPS MANAGER KPI STRIP ---------------- */}
+        {(isHead || isOpsManager) && (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Active Projects
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
+                {workspaceProjects.length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Team Members
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
+                {workspaceEmployeesCount}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Pending Review
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-700">
+                {pendingReviewTasksCount}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {myChildDivisions.length > 0 ? "Child Sub-Brands" : "SLA Alerts"}
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
+                {myChildDivisions.length > 0
+                  ? myChildDivisions.length
+                  : unreadSlaAlertsCount}
+              </p>
+            </div>
           </div>
         )}
 
+        {/* ---------------- STAFF TASK SUMMARY STRIP ---------------- */}
+        {isStaff && (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                To Do
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#0f172a]">
+                {myTaskCounts.todo}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                In Progress
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-[#1d4ed8]">
+                {myTaskCounts.inProgress}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Pending Review
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-700">
+                {myTaskCounts.pendingReview}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Overdue
+              </p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-rose-700">
+                {myTaskCounts.overdue}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Head personal payout card (only shown when head has finance access) */}
+        {isHead && allowedFinanceCompanyIds.length > 0 && lastSalary && (
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:flex sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Latest Payout
+              </p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-[#0f172a] sm:text-3xl">
+                {money(parseFloat(lastSalary.amount) || 0)}
+              </p>
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                Paid on{" "}
+                {new Date(lastSalary.payment_date).toLocaleDateString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })}
+              </p>
+            </div>
+            <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-700 sm:mt-0">
+              Disbursed
+            </span>
+          </div>
+        )}
+
+        {/* Standalone cross-company Payment Verification Queue for finance-company ops_manager */}
+        {showVerificationQueueOnly && renderPendingVerificationQueue(true)}
+
+        {/* Full Revenue Overview Rollup for Admin & finance-enabled Heads */}
         {showRevenueRollup && (
           <section className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1444,7 +2254,7 @@ export default function DashboardPage() {
                     {" · "}
                     {canVerifyPayments
                       ? "Payment verification enabled"
-                      : "Verified by Global Admin and ZAC Consultancy"}
+                      : "Verified by Global Admin and Authorized Finance Team"}
                   </p>
                 </div>
               </div>
@@ -1565,71 +2375,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {canVerifyPayments && pendingPaymentsQueue.length > 0 && (
-              <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  Awaiting Verification ({pendingPaymentsQueue.length})
-                </p>
-                <div
-                  className={`max-h-60 divide-y divide-amber-200/70 overflow-y-auto ${hideScroll}`}
-                >
-                  {pendingPaymentsQueue.map((pay: any) => {
-                    const proj = projects.find(
-                      (p: any) => String(p.id) === String(pay.project_id)
-                    );
-                    const comp = companies.find(
-                      (c: any) => String(c.id) === String(pay.company_id)
-                    );
-                    const isBusy = verifyingId === pay.id;
-
-                    return (
-                      <div
-                        key={pay.id}
-                        className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold tabular-nums text-[#0f172a]">
-                              {money(Number(pay.amount || 0))}
-                            </span>
-                            <span className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                              {pay.payment_category || "milestone"}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 truncate text-xs text-slate-600">
-                            {[
-                              proj?.name ||
-                                (pay.project_id
-                                  ? `Project #${pay.project_id}`
-                                  : "Unlinked"),
-                              comp?.name,
-                              pay.reference_note,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleVerifyPayment(pay.id)}
-                          className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-                        >
-                          {isBusy ? (
-                            <Loader2 size={14} className="animate-spin" />
-                          ) : (
-                            <ShieldCheck size={14} />
-                          )}
-                          Verify
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {renderPendingVerificationQueue(false)}
 
             {showProjectBreakdown && scopedRevenueRows.length > 0 && (
               <div className="border-t border-slate-100 pt-4">
@@ -1646,7 +2392,7 @@ export default function DashboardPage() {
                         <p className="truncate text-sm font-bold text-[#0f172a]">
                           {row.project_name || `Project #${row.project_id}`}
                         </p>
-                        {!activeCompanyId && compName && (
+                        {!activeWorkspace && compName && (
                           <p className="text-[11px] text-slate-500">{compName}</p>
                         )}
                         <div className="mt-3 grid grid-cols-2 gap-y-2 tabular-nums">
@@ -1714,7 +2460,7 @@ export default function DashboardPage() {
                               <p className="max-w-[260px] truncate font-semibold text-[#0f172a]">
                                 {row.project_name || `Project #${row.project_id}`}
                               </p>
-                              {!activeCompanyId && compName && (
+                              {!activeWorkspace && compName && (
                                 <p className="text-xs text-slate-500">{compName}</p>
                               )}
                             </td>
@@ -1746,6 +2492,7 @@ export default function DashboardPage() {
           </section>
         )}
 
+        {/* ---------------- ADMIN IN WORKSPACE / GLOBAL DIRECTORY / PROJECTS ---------------- */}
         {isAdmin && activeWorkspace ? (
           <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
             <aside className="flex flex-col items-center justify-center rounded-2xl border border-slate-200/90 bg-white p-6 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -1756,6 +2503,18 @@ export default function DashboardPage() {
               <p className="mt-1 max-w-full truncate text-sm text-slate-500">
                 {currentCompany?.area || "Subsidiary"}
               </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                {currentCompany?.status === "on_hold" && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    <PauseCircle size={11} /> On Hold
+                  </span>
+                )}
+                {currentCompany?.can_verify_payments && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    <ShieldCheck size={11} /> Verifies Payments
+                  </span>
+                )}
+              </div>
             </aside>
 
             <section className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -1764,13 +2523,13 @@ export default function DashboardPage() {
                   Project Status
                 </h2>
                 <span className="text-xs font-semibold tabular-nums text-slate-500">
-                  {workspaceProjects.length} total
+                  {workspaceProjects.length} active total
                 </span>
               </div>
 
               {workspaceProjects.length === 0 ? (
                 <p className="py-8 text-sm text-slate-500">
-                  No projects recorded in this workspace yet.
+                  No active projects recorded in this workspace yet.
                 </p>
               ) : (
                 <div className="mt-6 space-y-5">
@@ -1844,12 +2603,28 @@ export default function DashboardPage() {
             </section>
           </div>
         ) : isAdmin && !activeWorkspace ? (
-          <div className="grid gap-5 lg:h-[620px] lg:grid-cols-[340px_1fr]">
-            <aside className="flex max-h-[380px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:max-h-full">
-              <div className="shrink-0 border-b border-slate-100 p-4">
-                <h2 className="mb-3 px-0.5 text-sm font-bold text-[#0f172a]">
-                  Companies ({filteredCompanies.length})
-                </h2>
+          <div className="grid gap-5 lg:h-[640px] lg:grid-cols-[350px_1fr]">
+            <aside className="flex max-h-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:max-h-full">
+              <div className="shrink-0 space-y-2.5 border-b border-slate-100 p-4">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-sm font-bold text-[#0f172a]">
+                    Companies ({filteredCompanies.length})
+                  </h2>
+                  <select
+                    aria-label="Filter companies by status"
+                    value={directoryStatusFilter}
+                    onChange={(e) =>
+                      setDirectoryStatusFilter(
+                        e.target.value as "all" | "active" | "on_hold"
+                      )
+                    }
+                    className="rounded-lg border border-slate-200 bg-[#f8fafc] px-2 py-1 text-[11px] font-semibold text-slate-700 outline-none"
+                  >
+                    <option value="all">All</option>
+                    <option value="active">Active</option>
+                    <option value="on_hold">On Hold</option>
+                  </select>
+                </div>
                 <div className="relative">
                   <Search
                     size={15}
@@ -1878,6 +2653,14 @@ export default function DashboardPage() {
                 ) : (
                   filteredCompanies.map((company: any) => {
                     const active = detailCompany?.id === company.id;
+                    const isOnHold = company.status === "on_hold";
+                    const parentName = company.parent_company_id
+                      ? companies.find(
+                          (c: any) =>
+                            Number(c.id) === Number(company.parent_company_id)
+                        )?.name
+                      : null;
+
                     return (
                       <li key={company.id}>
                         <button
@@ -1891,15 +2674,39 @@ export default function DashboardPage() {
                         >
                           <CompanyLogo src={company.logo_url} size={38} />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold">
-                              {company.name}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-sm font-semibold">
+                                {company.name}
+                              </p>
+                              {isOnHold && (
+                                <span
+                                  className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                                    active
+                                      ? "bg-amber-400/20 text-amber-200"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  Hold
+                                </span>
+                              )}
+                              {company.can_verify_payments && (
+                                <ShieldCheck
+                                  size={13}
+                                  className={`shrink-0 ${
+                                    active ? "text-emerald-300" : "text-emerald-600"
+                                  }`}
+                                  aria-label="Authorized Payment Verifier"
+                                />
+                              )}
+                            </div>
                             <p
                               className={`truncate text-xs ${
                                 active ? "text-blue-100" : "text-slate-500"
                               }`}
                             >
-                              {company.area || "Subsidiary"}
+                              {parentName
+                                ? `Under ${parentName}`
+                                : company.area || "Subsidiary"}
                             </p>
                           </div>
                         </button>
@@ -1917,12 +2724,27 @@ export default function DashboardPage() {
                     <div className="flex min-w-0 items-center gap-4">
                       <CompanyLogo src={detailCompany.logo_url} size={60} />
                       <div className="min-w-0">
-                        <h2 className="truncate text-xl font-bold text-[#0f172a] sm:text-2xl">
-                          {detailCompany.name}
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="truncate text-xl font-bold text-[#0f172a] sm:text-2xl">
+                            {detailCompany.name}
+                          </h2>
+                          {detailCompany.status === "on_hold" && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                              <PauseCircle size={11} /> On Hold
+                            </span>
+                          )}
+                          {detailCompany.can_verify_payments && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                              <ShieldCheck size={11} /> Verifies Payments
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
                           {[
                             detailCompany.area || "Subsidiary",
+                            detailParentCompany
+                              ? `Parent: ${detailParentCompany.name}`
+                              : null,
                             detailCompany.slug
                               ? `Slug: ${detailCompany.slug}`
                               : null,
@@ -1940,8 +2762,8 @@ export default function DashboardPage() {
                   <div className="shrink-0 space-y-5 p-5 sm:p-6">
                     <div className="grid grid-cols-3 gap-3">
                       {[
-                        { label: "Personnel", value: detailPersonnel },
-                        { label: "Projects", value: detailOperations },
+                        { label: "Active Staff", value: detailPersonnel },
+                        { label: "Active Projects", value: detailOperations },
                         { label: "Payroll", value: money(detailPayroll) },
                       ].map((stat) => (
                         <div
@@ -2001,6 +2823,25 @@ export default function DashboardPage() {
                         </div>
                       </div>
                     </div>
+
+                    {detailChildCompanies.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          <Layers size={13} /> Child Sub-Brands:
+                        </span>
+                        {detailChildCompanies.map((child: any) => (
+                          <button
+                            key={child.id}
+                            type="button"
+                            onClick={() => setSelectedId(child.id.toString())}
+                            className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-[#142352] transition hover:border-blue-300"
+                          >
+                            {child.name}
+                            {child.status === "on_hold" ? " (Hold)" : ""}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid min-h-0 flex-1 gap-px border-t border-slate-100 bg-slate-100 md:grid-cols-2">
@@ -2014,12 +2855,12 @@ export default function DashboardPage() {
                         </span>
                       </div>
                       {detailProjects.length === 0 ? (
-                        <p className="text-sm text-slate-400">No projects yet.</p>
+                        <p className="text-sm text-slate-400">No active projects yet.</p>
                       ) : (
                         <ul
                           className={`max-h-[220px] flex-1 space-y-2.5 overflow-y-auto md:max-h-none ${hideScroll}`}
                         >
-                          {detailProjects.map((p) => (
+                          {detailProjects.map((p: any) => (
                             <li
                               key={p.id}
                               className="flex items-center justify-between gap-3"
@@ -2052,7 +2893,7 @@ export default function DashboardPage() {
                     <div className="flex min-h-0 flex-col bg-white p-5 sm:px-6">
                       <div className="mb-3 flex items-baseline justify-between">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Team
+                          Active Team
                         </h3>
                         <span className="text-xs font-semibold tabular-nums text-slate-400">
                           {detailTeam.length}
@@ -2060,13 +2901,13 @@ export default function DashboardPage() {
                       </div>
                       {detailTeam.length === 0 ? (
                         <p className="text-sm text-slate-400">
-                          No team members assigned.
+                          No active team members assigned.
                         </p>
                       ) : (
                         <ul
                           className={`max-h-[220px] flex-1 space-y-2.5 overflow-y-auto md:max-h-none ${hideScroll}`}
                         >
-                          {detailTeam.map((m) => (
+                          {detailTeam.map((m: any) => (
                             <li
                               key={m.id}
                               className="flex min-w-0 items-center gap-3"
@@ -2127,59 +2968,91 @@ export default function DashboardPage() {
               )}
             </section>
           </div>
-        ) : (
+        ) : !isMarketing ? (
           <section className="space-y-4">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-base font-bold text-[#0f172a]">
-                My Active Projects
-              </h2>
-              <span className="text-xs font-semibold tabular-nums text-slate-500">
-                {myProjects.length} assigned
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-baseline gap-3">
+                <h2 className="text-base font-bold text-[#0f172a]">
+                  {isStaff ? "My Linked Projects" : "Active Projects"}
+                </h2>
+                <span className="text-xs font-semibold tabular-nums text-slate-500">
+                  {myProjects.length} active
+                </span>
+              </div>
+              {isStaff && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/tasks")}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1f2f7a] hover:underline"
+                >
+                  <ListTodo size={14} /> Open My Tasks
+                </button>
+              )}
             </div>
 
             {myProjects.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
                 <p className="text-sm font-medium text-slate-500">
-                  No active projects assigned to you.
+                  No active projects assigned right now.
                 </p>
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {myProjects.map((project) => (
-                  <article
-                    key={project.id}
-                    className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-[15px] font-bold text-[#0f172a]">
-                        {project.name}
-                      </h3>
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusTone(
-                          project.status
-                        )}`}
-                      >
-                        {project.status || "Active"}
-                      </span>
-                    </div>
-                    <p className="mt-2 line-clamp-3 flex-1 text-sm leading-relaxed text-slate-600">
-                      {project.description || "No description provided."}
-                    </p>
-                    <p className="mt-4 border-t border-slate-100 pt-3 text-xs font-medium text-slate-400">
-                      Started{" "}
-                      {new Date(project.created_at).toLocaleDateString("en-IN", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </p>
-                  </article>
-                ))}
+                {myProjects.map((project: any) => {
+                  const compName = companies.find(
+                    (c: any) => Number(c.id) === Number(project.company_id)
+                  )?.name;
+                  return (
+                    <article
+                      key={project.id}
+                      className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-[15px] font-bold text-[#0f172a]">
+                          {project.name}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusTone(
+                            project.status
+                          )}`}
+                        >
+                          {project.status || "Active"}
+                        </span>
+                      </div>
+                      {myChildDivisions.length > 0 && compName && (
+                        <p className="mt-1 text-xs font-semibold text-[#1d4ed8]">
+                          {compName}
+                        </p>
+                      )}
+                      {!isStaff && (
+                        <p className="mt-2 line-clamp-3 flex-1 text-sm leading-relaxed text-slate-600">
+                          {project.description || "No description provided."}
+                        </p>
+                      )}
+                      <p className="mt-4 flex items-center gap-1.5 border-t border-slate-100 pt-3 text-xs font-medium text-slate-400">
+                        <Clock size={12} />
+                        {project.due_date
+                          ? `Due ${new Date(project.due_date).toLocaleDateString(
+                              "en-IN",
+                              { day: "numeric", month: "short", year: "numeric" }
+                            )}`
+                          : project.created_at
+                          ? `Started ${new Date(
+                              project.created_at
+                            ).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })}`
+                          : "No deadline set"}
+                      </p>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
-        )}
+        ) : null}
       </section>
 
       {/* Activity Log Modal */}
@@ -2257,7 +3130,7 @@ export default function DashboardPage() {
                 className={`${inputCls} min-w-[160px] !min-h-[40px] md:mt-3`}
               >
                 <option value="all">All Companies</option>
-                {companies.map((c) => (
+                {companies.map((c: any) => (
                   <option key={c.id} value={c.id.toString()}>
                     {c.name}
                   </option>
@@ -2373,9 +3246,7 @@ export default function DashboardPage() {
                 }
                 className={inputCls}
               >
-                {isAdmin && (
-                  <option value="all">All Companies</option>
-                )}
+                {isAdmin && <option value="all">All Companies</option>}
                 {announcementCompanies.map((c: any) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -2465,7 +3336,7 @@ export default function DashboardPage() {
                           </p>
                           <p className="mt-2 text-[11px] font-medium text-slate-400">
                             {tid
-                              ? companies.find((c) => c.id === tid)?.name ||
+                              ? companies.find((c: any) => c.id === tid)?.name ||
                                 "Specific Company"
                               : "All Companies"}{" "}
                             ·{" "}
@@ -2514,6 +3385,224 @@ export default function DashboardPage() {
           </div>
         </div>
       </ModalShell>
+
+      {/* Workspace Types CRUD Modal (Global Admin Only) */}
+      {isAdmin && (
+        <ModalShell
+          open={isTypesModalOpen}
+          onClose={closeTypesModal}
+          maxW="max-w-xl"
+          label="Manage Workspace Types"
+        >
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
+                <Tags size={17} aria-hidden="true" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#0f172a]">
+                  Workspace Types
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Add, rename, or remove operating categories for companies.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              disabled={typesBusy}
+              onClick={closeTypesModal}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+            {typesError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+              >
+                {typesError}
+              </p>
+            )}
+
+            <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-[#f8fafc] p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Add New Type
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Display Label *">
+                  <input
+                    type="text"
+                    placeholder="e.g., Travel & Hospitality"
+                    value={newTypeLabel}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewTypeLabel(val);
+                      if (!newTypeSlugTouched) setNewTypeSlug(slugify(val));
+                    }}
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="Slug (unique key)">
+                  <input
+                    type="text"
+                    placeholder="e.g., travel_hospitality"
+                    value={newTypeSlug}
+                    onChange={(e) => {
+                      setNewTypeSlugTouched(true);
+                      setNewTypeSlug(e.target.value);
+                    }}
+                    className={`${inputCls} font-mono text-xs`}
+                  />
+                </Field>
+              </div>
+              <button
+                type="button"
+                disabled={typesBusy || !newTypeLabel.trim()}
+                onClick={() => void handleAddWorkspaceType()}
+                className={btnPrimary}
+              >
+                {typesBusy ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Plus size={14} />
+                )}
+                Add Workspace Type
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Existing Types ({businessTypes.length})
+              </p>
+              <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+                {businessTypes.map((t: any) => {
+                  const isEditing = editingTypeSlug === t.slug;
+                  const isConfirming = pendingDeleteTypeSlug === t.slug;
+                  const usageCount = companies.filter(
+                    (c: any) => c.business_type === t.slug
+                  ).length;
+
+                  return (
+                    <li
+                      key={t.slug}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                    >
+                      {isEditing ? (
+                        <div className="flex flex-1 items-center gap-2">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingTypeLabel}
+                            onChange={(e) => setEditingTypeLabel(e.target.value)}
+                            className={`${inputCls} !min-h-[38px] flex-1`}
+                          />
+                          <button
+                            type="button"
+                            disabled={typesBusy || !editingTypeLabel.trim()}
+                            onClick={() =>
+                              void handleSaveWorkspaceTypeLabel(t.slug)
+                            }
+                            className="inline-flex min-h-[38px] items-center rounded-full bg-[#1f2f7a] px-3.5 text-xs font-semibold text-white hover:bg-[#17245e] disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            disabled={typesBusy}
+                            onClick={() => {
+                              setEditingTypeSlug(null);
+                              setEditingTypeLabel("");
+                            }}
+                            className="inline-flex min-h-[38px] items-center rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-[#0f172a]">
+                              {t.label}
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-400">
+                              {t.slug} · {usageCount}{" "}
+                              {usageCount === 1 ? "company" : "companies"}
+                            </p>
+                          </div>
+
+                          {isConfirming ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={typesBusy}
+                                onClick={() => setPendingDeleteTypeSlug(null)}
+                                className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                              >
+                                Keep
+                              </button>
+                              <button
+                                type="button"
+                                disabled={typesBusy}
+                                onClick={() =>
+                                  void handleDeleteWorkspaceType(t.slug)
+                                }
+                                className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={typesBusy}
+                                onClick={() => {
+                                  setTypesError("");
+                                  setPendingDeleteTypeSlug(null);
+                                  setEditingTypeSlug(t.slug);
+                                  setEditingTypeLabel(t.label);
+                                }}
+                                aria-label={`Edit ${t.label}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-[#1f2f7a]"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={typesBusy || usageCount > 0}
+                                title={
+                                  usageCount > 0
+                                    ? `In use by ${usageCount} compan${
+                                        usageCount === 1 ? "y" : "ies"
+                                      }`
+                                    : "Delete workspace type"
+                                }
+                                onClick={() => {
+                                  setTypesError("");
+                                  setPendingDeleteTypeSlug(t.slug);
+                                }}
+                                aria-label={`Delete ${t.label}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-35"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        </ModalShell>
+      )}
 
       {/* Add / Edit Company Modal */}
       <ModalShell
@@ -2601,6 +3690,22 @@ export default function DashboardPage() {
                   className={`${inputCls} font-mono text-xs`}
                 />
               </Field>
+
+              <Field label="Company Status">
+                <select
+                  value={companyFormData.status}
+                  onChange={(e) =>
+                    setCompanyFormData({
+                      ...companyFormData,
+                      status: e.target.value as "active" | "on_hold",
+                    })
+                  }
+                  className={inputCls}
+                >
+                  <option value="active">Active</option>
+                  <option value="on_hold">On Hold (Hidden)</option>
+                </select>
+              </Field>
             </div>
           </div>
 
@@ -2616,35 +3721,71 @@ export default function DashboardPage() {
               </p>
             )}
 
-            <Field label="Workspace Type">
-              <select
-                value={
-                  showCustomTypeInput
-                    ? "ADD_NEW"
-                    : companyFormData.business_type
-                }
-                onChange={(e) => {
-                  if (e.target.value === "ADD_NEW") {
-                    setShowCustomTypeInput(true);
-                  } else {
-                    setShowCustomTypeInput(false);
-                    setCustomTypeLabel("");
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                  <span>Workspace Type</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTypesError("");
+                      setIsTypesModalOpen(true);
+                    }}
+                    className="text-[11px] font-semibold text-[#1f2f7a] hover:underline"
+                  >
+                    Manage types
+                  </button>
+                </div>
+                <select
+                  value={
+                    showCustomTypeInput
+                      ? "ADD_NEW"
+                      : companyFormData.business_type
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === "ADD_NEW") {
+                      setShowCustomTypeInput(true);
+                    } else {
+                      setShowCustomTypeInput(false);
+                      setCustomTypeLabel("");
+                      setCompanyFormData({
+                        ...companyFormData,
+                        business_type: e.target.value,
+                      });
+                    }
+                  }}
+                  className={inputCls}
+                >
+                  {businessTypes.map((type: any) => (
+                    <option key={type.slug} value={type.slug}>
+                      {type.label}
+                    </option>
+                  ))}
+                  <option value="ADD_NEW">+ Add custom type...</option>
+                </select>
+              </div>
+
+              <Field label="Parent Company (Optional)">
+                <select
+                  value={companyFormData.parent_company_id}
+                  onChange={(e) =>
                     setCompanyFormData({
                       ...companyFormData,
-                      business_type: e.target.value,
-                    });
+                      parent_company_id: e.target.value,
+                    })
                   }
-                }}
-                className={inputCls}
-              >
-                {businessTypes.map((type) => (
-                  <option key={type.slug} value={type.slug}>
-                    {type.label}
-                  </option>
-                ))}
-                <option value="ADD_NEW">+ Add custom type...</option>
-              </select>
-            </Field>
+                  className={inputCls}
+                >
+                  <option value="">Independent (No Parent)</option>
+                  {eligibleParentCompanies.map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.name}
+                      {c.status === "on_hold" ? " (On Hold)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
 
             {showCustomTypeInput && (
               <Field label="New Type Name">
@@ -2659,110 +3800,108 @@ export default function DashboardPage() {
               </Field>
             )}
 
-            {companyFormData.business_type !== "parent" && (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Industry">
-                    <input
-                      type="text"
-                      value={companyFormData.area}
-                      onChange={(e) =>
-                        setCompanyFormData({
-                          ...companyFormData,
-                          area: e.target.value,
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Director">
-                    <input
-                      type="text"
-                      value={companyFormData.head_name}
-                      onChange={(e) =>
-                        setCompanyFormData({
-                          ...companyFormData,
-                          head_name: e.target.value,
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Phone">
-                    <input
-                      type="tel"
-                      value={companyFormData.phone}
-                      onChange={(e) =>
-                        setCompanyFormData({
-                          ...companyFormData,
-                          phone: e.target.value,
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </Field>
-                  <Field label="Website URL">
-                    <input
-                      type="url"
-                      value={companyFormData.website_url}
-                      onChange={(e) =>
-                        setCompanyFormData({
-                          ...companyFormData,
-                          website_url: e.target.value,
-                        })
-                      }
-                      className={inputCls}
-                    />
-                  </Field>
-                </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Industry">
+                <input
+                  type="text"
+                  value={companyFormData.area}
+                  onChange={(e) =>
+                    setCompanyFormData({
+                      ...companyFormData,
+                      area: e.target.value,
+                    })
+                  }
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Director">
+                <input
+                  type="text"
+                  value={companyFormData.head_name}
+                  onChange={(e) =>
+                    setCompanyFormData({
+                      ...companyFormData,
+                      head_name: e.target.value,
+                    })
+                  }
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Phone">
+                <input
+                  type="tel"
+                  value={companyFormData.phone}
+                  onChange={(e) =>
+                    setCompanyFormData({
+                      ...companyFormData,
+                      phone: e.target.value,
+                    })
+                  }
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Website URL">
+                <input
+                  type="url"
+                  value={companyFormData.website_url}
+                  onChange={(e) =>
+                    setCompanyFormData({
+                      ...companyFormData,
+                      website_url: e.target.value,
+                    })
+                  }
+                  className={inputCls}
+                />
+              </Field>
+            </div>
 
-                <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#f8fafc] p-4 transition hover:bg-slate-100/70">
-                  <div>
-                    <p className="text-sm font-semibold text-[#0f172a]">
-                      Financial Access for Head
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Allows the company head to view invoices, payments, and ledgers.
-                    </p>
-                  </div>
-                  <span
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      companyFormData.allow_head_finance
-                        ? "bg-[#1f2f7a]"
-                        : "bg-slate-300"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        companyFormData.allow_head_finance
-                          ? "translate-x-6"
-                          : "translate-x-1"
-                      }`}
-                    />
-                  </span>
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={companyFormData.allow_head_finance}
-                    onChange={(e) =>
-                      setCompanyFormData({
-                        ...companyFormData,
-                        allow_head_finance: e.target.checked,
-                      })
-                    }
-                  />
-                </label>
-              </>
+            <div className="space-y-2.5 pt-1">
+              <ToggleRow
+                title="Financial Access for Head"
+                description="Allows this company's Company Lead (and parent Head via roll-up) to view invoices, expenses, payments, and ledgers."
+                checked={companyFormData.allow_head_finance}
+                onChange={(val) =>
+                  setCompanyFormData({
+                    ...companyFormData,
+                    allow_head_finance: val,
+                  })
+                }
+              />
+
+              <ToggleRow
+                title="Authorized Payment Verifier"
+                description="Allows this company's Company Lead and Ops Manager to view and verify incoming payments across all companies (plus read-only group invoices for Head)."
+                checked={companyFormData.can_verify_payments}
+                activeColor="bg-emerald-600"
+                onChange={(val) =>
+                  setCompanyFormData({
+                    ...companyFormData,
+                    can_verify_payments: val,
+                  })
+                }
+              />
+            </div>
+
+            {companyFormData.status === "on_hold" && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-medium text-amber-900">
+                <PauseCircle size={15} className="mt-0.5 shrink-0" />
+                <p>
+                  While <strong>On Hold</strong>, this company is hidden from
+                  lead/intake forms and the Login Page company picker. Historical
+                  records remain accessible to Global Admins.
+                </p>
+              </div>
             )}
           </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
           {companyModalMode === "edit" &&
+            isAdmin &&
             (confirmDeleteCompany ? (
               <div className="mr-auto flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-rose-700">
-                  Delete {editingCompany?.name}?
+                  Permanently delete {editingCompany?.name}? (Use Status: On Hold to keep history.)
                 </span>
                 <button
                   type="button"

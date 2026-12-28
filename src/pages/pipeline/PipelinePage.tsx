@@ -11,6 +11,7 @@ import {
   FolderPlus,
   LayoutGrid,
   List,
+  Loader2,
   Lock,
   MapPin,
   MessageCircle,
@@ -21,7 +22,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useAuthStore } from "../../store/authStore";
+import { getSubtreeCompanyIds, useAuthStore } from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
 import { supabase } from "../../supabase";
 
@@ -51,6 +52,7 @@ const SOURCES = [
 type Lead = {
   id: number;
   company_id: number;
+  company_name?: string | null;
   customer_id: number | null;
   parent_lead_id: number | null;
   title: string | null;
@@ -73,6 +75,22 @@ type Lead = {
   project_id: number | null;
   created_at: string;
   updated_at: string;
+  is_mine?: boolean;
+};
+
+type MarketingRoiRow = {
+  id: number;
+  company_id: number;
+  company_name: string | null;
+  source: string | null;
+  status: LeadStage | string;
+  expected_value: number;
+  loss_reason: string | null;
+  is_ibp: boolean;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+  is_mine: boolean;
 };
 
 const STAGE_META: Record<
@@ -150,7 +168,8 @@ const btnDanger =
 
 const todayISO = () => new Date().toLocaleDateString("en-CA");
 const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
-const isOpenLead = (l: Lead) => l.status !== "converted" && l.status !== "lost";
+const isOpenLead = (l: { status: string }) =>
+  l.status !== "converted" && l.status !== "lost";
 
 const buildLeadSnapshot = (l: Partial<Lead> | null) =>
   JSON.stringify({
@@ -203,7 +222,7 @@ const computeLiveSla = (
   return lead.sla_status === "yellow_12h" ? "yellow_12h" : "normal";
 };
 
-const formatDate = (value: string | null) => {
+const formatDate = (value: string | null | undefined) => {
   if (!value) return "—";
   const parsed = new Date(value.includes("T") ? value : `${value}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return value;
@@ -211,7 +230,13 @@ const formatDate = (value: string | null) => {
 };
 
 /** Official corporate RADIX badge without decorative gradients or icons. */
-const RadixBadge = ({ isIbp, large = false }: { isIbp?: boolean; large?: boolean }) => (
+const RadixBadge = ({
+  isIbp,
+  large = false,
+}: {
+  isIbp?: boolean;
+  large?: boolean;
+}) => (
   <span
     className={`inline-flex items-center gap-1.5 rounded-md bg-[#142352] font-bold tracking-wider text-white ${
       large ? "px-2.5 py-1 text-[11px]" : "px-1.5 py-0.5 text-[10px]"
@@ -235,11 +260,18 @@ const RadixBadge = ({ isIbp, large = false }: { isIbp?: boolean; large?: boolean
   </span>
 );
 
-const SlaIndicator = ({ sla }: { sla: "normal" | "yellow_12h" | "red_24h" | "paused" }) => {
+const SlaIndicator = ({
+  sla,
+}: {
+  sla: "normal" | "yellow_12h" | "red_24h" | "paused";
+}) => {
   if (sla === "red_24h") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
-        <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-rose-600"
+          aria-hidden="true"
+        />
         SLA 24h Escalated
       </span>
     );
@@ -247,7 +279,10 @@ const SlaIndicator = ({ sla }: { sla: "normal" | "yellow_12h" | "red_24h" | "pau
   if (sla === "yellow_12h") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
-        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-amber-500"
+          aria-hidden="true"
+        />
         SLA 12h Pending
       </span>
     );
@@ -255,7 +290,10 @@ const SlaIndicator = ({ sla }: { sla: "normal" | "yellow_12h" | "red_24h" | "pau
   if (sla === "paused") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-slate-400"
+          aria-hidden="true"
+        />
         SLA Paused
       </span>
     );
@@ -275,22 +313,85 @@ const StagePill = ({ status }: { status: string }) => {
 };
 
 export default function PipelinePage() {
-  const { user, role, companyId, activeWorkspace, employeeId } = useAuthStore() as any;
-  const { employees, companies, agreementTemplates, fetchAllData } = useDataStore() as any;
+  const { user, role, companyId, activeWorkspace, employeeId } =
+    useAuthStore();
+  const { employees, companies, agreementTemplates, fetchAllData } =
+    useDataStore();
 
-  const r = String(role || "").toLowerCase();
-  const level = r === "admin" ? "admin" : r.includes("head") ? "head" : "employee";
-  const scope = activeWorkspace || (level === "admin" ? null : companyId);
+  const isAdmin = role === "admin";
+  const isHead = role === "head";
+  const isOpsManager = role === "ops_manager";
+  const isMarketing = role === "marketing_central";
+  const isStaff = role === "user";
+  const canManageOps = isAdmin || isHead || isOpsManager;
+
+  const isGlobalAdminView = isAdmin && !activeWorkspace;
+  const scopeRootId = isAdmin
+    ? activeWorkspace
+      ? Number(activeWorkspace)
+      : null
+    : isMarketing
+    ? null
+    : companyId != null
+    ? Number(companyId)
+    : null;
+
+  // Parent Company 'head' rolls down across child sub-brands;
+  // ops_manager stays strictly isolated to their assigned company.
+  const scopeCompanyIds = useMemo<number[]>(() => {
+    if (isGlobalAdminView || isMarketing) return [];
+    if (scopeRootId == null) return [];
+    return isHead ? getSubtreeCompanyIds(companies, scopeRootId) : [scopeRootId];
+  }, [isGlobalAdminView, isMarketing, scopeRootId, isHead, companies]);
+
+  const scopeKey = scopeCompanyIds.join(",");
+
+  // Active companies only for new-lead intake & handoff target dropdowns
+  const activeCompanies = useMemo(
+    () => companies.filter((c: any) => c.status === "active"),
+    [companies]
+  );
+
+  const filterableCompanies = useMemo(() => {
+    if (isGlobalAdminView) return companies;
+    if (isMarketing) return activeCompanies;
+    if (isHead) {
+      return companies.filter((c: any) =>
+        scopeCompanyIds.includes(Number(c.id))
+      );
+    }
+    return companies.filter((c: any) => Number(c.id) === Number(scopeRootId));
+  }, [
+    isGlobalAdminView,
+    isMarketing,
+    isHead,
+    companies,
+    activeCompanies,
+    scopeCompanyIds,
+    scopeRootId,
+  ]);
+
+  const canFilterByCompany =
+    isGlobalAdminView || isMarketing || (isHead && scopeCompanyIds.length > 1);
+
+  const intakeCompanies = useMemo(() => {
+    if (isGlobalAdminView || isMarketing) return activeCompanies;
+    return activeCompanies.filter((c: any) =>
+      scopeCompanyIds.includes(Number(c.id))
+    );
+  }, [isGlobalAdminView, isMarketing, activeCompanies, scopeCompanyIds]);
 
   const me = employees.find(
     (e: any) =>
       Number(e.id) === Number(employeeId) ||
       (user?.email && e.email?.toLowerCase() === user.email.toLowerCase())
   );
-  const myId: number | null = me ? Number(me.id) : null;
+  const myId: number | null =
+    employeeId != null ? Number(employeeId) : me ? Number(me.id) : null;
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [openingLeadId, setOpeningLeadId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -298,6 +399,7 @@ export default function PipelinePage() {
   const [tab, setTab] = useState<PipelineTab>("active");
   const [view, setView] = useState<"board" | "list">("board");
   const [search, setSearch] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   const [ownerFilter, setOwnerFilter] = useState("");
@@ -306,7 +408,10 @@ export default function PipelinePage() {
 
   // Detail / Intake Drawer
   const [editing, setEditing] = useState<Partial<Lead> | null>(null);
-  const [initialLeadSnapshot, setInitialLeadSnapshot] = useState<string | null>(null);
+  const [roiViewing, setRoiViewing] = useState<MarketingRoiRow | null>(null);
+  const [initialLeadSnapshot, setInitialLeadSnapshot] = useState<string | null>(
+    null
+  );
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -341,7 +446,67 @@ export default function PipelinePage() {
     const current = ++request.current;
     setLoading(true);
     setError("");
-    if (level !== "admin" && (!scope || !myId)) {
+
+    if (!user || isStaff) {
+      setLeads([]);
+      setLoading(false);
+      return;
+    }
+
+    if (isMarketing) {
+      const { data, error: roiErr } = await supabase
+        .from("leads_marketing_roi")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1000);
+
+      if (current !== request.current) return;
+      if (roiErr) {
+        setError("Could not load campaign leads. " + roiErr.message);
+        setLeads([]);
+      } else {
+        const mapped: Lead[] = ((data as MarketingRoiRow[]) || []).map((r) => ({
+          id: r.id,
+          company_id: r.company_id,
+          company_name: r.company_name,
+          customer_id: null,
+          parent_lead_id: null,
+          title: null,
+          contact_name: null,
+          phone: null,
+          email: null,
+          location: null,
+          source: r.source,
+          status: r.status,
+          expected_value: Number(r.expected_value || 0),
+          follow_up_date: null,
+          next_followup_at: null,
+          reopen_date: null,
+          loss_reason: r.loss_reason,
+          sla_status: "normal",
+          is_ibp: Boolean(r.is_ibp),
+          notes: null,
+          assigned_to: null,
+          created_by: r.created_by,
+          project_id: null,
+          created_at: r.created_at,
+          updated_at: r.updated_at,
+          is_mine: Boolean(r.is_mine),
+        }));
+        setLeads(mapped);
+      }
+      setLoading(false);
+      return;
+    }
+
+    const ids = scopeKey
+      ? scopeKey
+          .split(",")
+          .map((n) => Number(n))
+          .filter((n) => !Number.isNaN(n))
+      : [];
+
+    if (!isGlobalAdminView && (ids.length === 0 || !myId)) {
       setLeads([]);
       setLoading(false);
       return;
@@ -353,23 +518,26 @@ export default function PipelinePage() {
       .order("updated_at", { ascending: false })
       .limit(1000);
 
-    if (scope) q = q.eq("company_id", scope);
-    if (level === "employee") q = q.or(`assigned_to.eq.${myId},created_by.eq.${myId}`);
+    if (!isGlobalAdminView && ids.length > 0) {
+      q = ids.length === 1 ? q.eq("company_id", ids[0]) : q.in("company_id", ids);
+    }
 
     const { data, error: fetchError } = await q;
     if (current !== request.current) return;
     if (fetchError) setError("Could not load leads. " + fetchError.message);
     else setLeads((data as Lead[]) || []);
     setLoading(false);
-  }, [level, scope, myId]);
+  }, [user, isStaff, isMarketing, isGlobalAdminView, scopeKey, myId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    if (editing && !dialog.current?.open) dialog.current?.showModal();
-  }, [editing]);
+    if ((editing || roiViewing) && !dialog.current?.open) {
+      dialog.current?.showModal();
+    }
+  }, [editing, roiViewing]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -383,32 +551,46 @@ export default function PipelinePage() {
   }, [convertModalLead, handoffModalLead, busy]);
 
   const nameOf = (id: number | null) =>
-    employees.find((e: any) => Number(e.id) === Number(id))?.name ?? "Unassigned";
+    employees.find((e: any) => Number(e.id) === Number(id))?.name ??
+    "Unassigned";
 
-  const companyNameOf = (id: number | undefined | null) =>
-    companies.find((c: any) => Number(c.id) === Number(id))?.name ?? "";
+  const companyNameOf = (
+    id: number | undefined | null,
+    fallback?: string | null
+  ) =>
+    companies.find((c: any) => Number(c.id) === Number(id))?.name ??
+    fallback ??
+    "";
 
   const teamForCompany = (company?: number | null) =>
     employees.filter(
       (e: any) =>
-        Number(e.company_id) === Number(company) ||
-        e.company_roles?.some((c: any) => Number(c.company_id) === Number(company))
+        e.is_active !== false &&
+        (Number(e.company_id) === Number(company) ||
+          e.company_roles?.some(
+            (c: any) => Number(c.company_id) === Number(company)
+          ))
     );
 
   // Metrics & Tab counts
   const openLeads = useMemo(() => leads.filter(isOpenLead), [leads]);
-  const closedLeads = useMemo(() => leads.filter((l) => !isOpenLead(l)), [leads]);
+  const closedLeads = useMemo(
+    () => leads.filter((l) => !isOpenLead(l)),
+    [leads]
+  );
   const openValue = useMemo(
     () => openLeads.reduce((s, l) => s + Number(l.expected_value || 0), 0),
     [openLeads]
   );
   const slaRiskCount = useMemo(
     () =>
-      openLeads.filter((l) => {
-        const s = computeLiveSla(l);
-        return s === "yellow_12h" || s === "red_24h";
-      }).length,
-    [openLeads]
+      isMarketing
+        ? 0
+        : openLeads.filter((l) => {
+            const s = computeLiveSla(l);
+            return s === "yellow_12h" || s === "red_24h";
+          }).length,
+    [isMarketing, openLeads]
   );
   const radixCount = useMemo(
     () => leads.filter((l) => l.source === "radix_app").length,
@@ -431,36 +613,66 @@ export default function PipelinePage() {
     return leads.filter((l) => {
       if (tab === "active" && !isOpenLead(l)) return false;
       if (tab === "closed" && isOpenLead(l)) return false;
+      if (companyFilter && String(l.company_id) !== companyFilter) return false;
       if (stageFilter && l.status !== stageFilter) return false;
       if (sourceFilter && l.source !== sourceFilter) return false;
-      if (ownerFilter && String(l.assigned_to ?? "none") !== ownerFilter) return false;
-      if (slaOnly) {
+      if (
+        !isMarketing &&
+        ownerFilter &&
+        String(l.assigned_to ?? "none") !== ownerFilter
+      ) {
+        return false;
+      }
+      if (!isMarketing && slaOnly) {
         const liveSla = computeLiveSla(l);
         if (liveSla !== "yellow_12h" && liveSla !== "red_24h") return false;
       }
       if (!query) return true;
+
+      const compLabel = companyNameOf(l.company_id, l.company_name);
+      if (isMarketing) {
+        return [
+          `#${l.id}`,
+          compLabel,
+          SOURCE_LABELS[l.source || "manual"] || l.source,
+          STAGE_META[l.status]?.label || l.status,
+          l.loss_reason,
+        ].some((v) => (v || "").toLowerCase().includes(query));
+      }
       return [
         l.title,
         l.contact_name,
         l.phone,
         l.location,
         l.notes,
-        companyNameOf(l.company_id),
+        compLabel,
       ].some((v) => (v || "").toLowerCase().includes(query));
     });
-  }, [leads, tab, stageFilter, sourceFilter, ownerFilter, slaOnly, query, companies]);
+  }, [
+    leads,
+    tab,
+    companyFilter,
+    stageFilter,
+    sourceFilter,
+    ownerFilter,
+    slaOnly,
+    query,
+    isMarketing,
+    companies,
+  ]);
 
   const visibleBoardStages = stageFilter ? [stageFilter] : tabStages;
   const activeFilterCount =
+    Number(Boolean(companyFilter)) +
     Number(Boolean(stageFilter)) +
     Number(Boolean(sourceFilter)) +
-    Number(Boolean(ownerFilter)) +
-    Number(slaOnly);
+    Number(Boolean(!isMarketing && ownerFilter)) +
+    Number(Boolean(!isMarketing && slaOnly));
   const hasFilters = Boolean(activeFilterCount || query);
 
-  const isNew = editing && !editing.id;
+  const isNew = Boolean(editing && !editing.id);
   const savedLead = leads.find((l) => l.id === editing?.id);
-  const locked = level !== "admin" && !!savedLead?.project_id;
+  const locked = !isAdmin && !!savedLead?.project_id;
   const hasLeadChanges = useMemo(() => {
     if (!editing || initialLeadSnapshot === null) return false;
     return buildLeadSnapshot(editing) !== initialLeadSnapshot;
@@ -468,13 +680,40 @@ export default function PipelinePage() {
 
   const childLeads = useMemo(
     () =>
-      savedLead
-        ? leads.filter((l) => Number(l.parent_lead_id) === Number(savedLead.id))
+      !isMarketing && savedLead
+        ? leads.filter(
+            (l) => Number(l.parent_lead_id) === Number(savedLead.id)
+          )
         : [],
-    [leads, savedLead]
+    [isMarketing, leads, savedLead]
+  );
+
+  // Company dropdown options inside the drawer:
+  // New leads only show active companies; historical edits keep the existing company visible.
+  const drawerCompanyOptions = useMemo(() => {
+    const base = [...intakeCompanies];
+    if (
+      editing?.company_id != null &&
+      !base.some((c: any) => Number(c.id) === Number(editing.company_id))
+    ) {
+      const existingComp = companies.find(
+        (c: any) => Number(c.id) === Number(editing.company_id)
+      );
+      if (existingComp) base.push(existingComp);
+    }
+    return base;
+  }, [intakeCompanies, editing?.company_id, companies]);
+
+  const handoffTargetCompanies = useMemo(
+    () =>
+      activeCompanies.filter(
+        (c: any) => Number(c.id) !== Number(handoffModalLead?.company_id)
+      ),
+    [activeCompanies, handoffModalLead?.company_id]
   );
 
   const resetFilters = () => {
+    setCompanyFilter("");
     setStageFilter("");
     setSourceFilter("");
     setOwnerFilter("");
@@ -487,33 +726,114 @@ export default function PipelinePage() {
     setStageFilter("");
   };
 
-  const openDrawer = (lead?: Lead) => {
-    setFormError("");
-    setConfirmDelete(false);
-    const draft: Partial<Lead> = lead
-      ? { ...lead }
-      : {
-          contact_name: "",
-          phone: "",
-          location: "",
-          company_id: scope ? Number(scope) : companies[0]?.id || undefined,
-          source: "manual",
-          status: "new_lead",
-          expected_value: 0,
-          is_ibp: false,
-          notes: "",
-          assigned_to: level === "employee" ? myId : null,
-        };
-    setEditing(draft);
-    setInitialLeadSnapshot(buildLeadSnapshot(draft));
-  };
-
   const closeDrawer = () => {
     dialog.current?.close();
     setEditing(null);
+    setRoiViewing(null);
     setInitialLeadSnapshot(null);
     setConfirmDelete(false);
     setFormError("");
+  };
+
+  const openDrawer = async (lead?: Lead) => {
+    setFormError("");
+    setConfirmDelete(false);
+    setRoiViewing(null);
+
+    if (!lead) {
+      const defaultCompId =
+        companyFilter &&
+        intakeCompanies.some((c: any) => String(c.id) === companyFilter)
+          ? Number(companyFilter)
+          : scopeRootId &&
+            intakeCompanies.some((c: any) => Number(c.id) === scopeRootId)
+          ? scopeRootId
+          : intakeCompanies[0]?.id;
+
+      const draft: Partial<Lead> = {
+        contact_name: "",
+        phone: "",
+        location: "",
+        company_id: defaultCompId != null ? Number(defaultCompId) : undefined,
+        source: isMarketing ? "meta_ads" : "manual",
+        status: "new_lead",
+        expected_value: 0,
+        is_ibp: false,
+        notes: "",
+        assigned_to: null,
+      };
+      setEditing(draft);
+      setInitialLeadSnapshot(buildLeadSnapshot(draft));
+      return;
+    }
+
+    // Marketing Central: editable only for own leads still in new_lead;
+    // otherwise open sanitized read-only Ad ROI drawer.
+    if (isMarketing) {
+      if (lead.is_mine && lead.status === "new_lead") {
+        setOpeningLeadId(lead.id);
+        setError("");
+        try {
+          const { data: fullRow, error: fetchErr } = await supabase
+            .from("leads")
+            .select("*")
+            .eq("id", lead.id)
+            .maybeSingle();
+
+          if (fetchErr) throw fetchErr;
+          if (!fullRow || fullRow.status !== "new_lead") {
+            setNotice(
+              "This lead has already been picked up and is now view-only."
+            );
+            window.setTimeout(() => setNotice(""), 3500);
+            await load();
+            setRoiViewing({
+              id: lead.id,
+              company_id: lead.company_id,
+              company_name: lead.company_name || companyNameOf(lead.company_id),
+              source: lead.source,
+              status: fullRow?.status || lead.status,
+              expected_value: lead.expected_value,
+              loss_reason: lead.loss_reason,
+              is_ibp: lead.is_ibp,
+              created_by: lead.created_by,
+              created_at: lead.created_at,
+              updated_at: lead.updated_at,
+              is_mine: Boolean(lead.is_mine),
+            });
+            return;
+          }
+
+          setEditing({ ...(fullRow as Lead), is_mine: true });
+          setInitialLeadSnapshot(buildLeadSnapshot(fullRow as Lead));
+        } catch (err: any) {
+          setError(err.message || "Could not open lead.");
+        } finally {
+          setOpeningLeadId(null);
+        }
+        return;
+      }
+
+      setRoiViewing({
+        id: lead.id,
+        company_id: lead.company_id,
+        company_name: lead.company_name || companyNameOf(lead.company_id),
+        source: lead.source,
+        status: lead.status,
+        expected_value: lead.expected_value,
+        loss_reason: lead.loss_reason,
+        is_ibp: lead.is_ibp,
+        created_by: lead.created_by,
+        created_at: lead.created_at,
+        updated_at: lead.updated_at,
+        is_mine: Boolean(lead.is_mine),
+      });
+      return;
+    }
+
+    const draft: Partial<Lead> = { ...lead };
+    setEditing(draft);
+    setInitialLeadSnapshot(buildLeadSnapshot(draft));
   };
 
   const patchEditing = (patch: Partial<Lead>) =>
@@ -542,14 +862,75 @@ export default function PipelinePage() {
     const phone = editing.phone?.trim() || "";
 
     if (!clientName) return setFormError("Enter the client name.");
-    if (!phone) return setFormError("Enter a phone number to link the client record.");
-    if (!editing.company_id) return setFormError("Select a company.");
+    if (!phone) {
+      return setFormError("Enter a phone number to link the client record.");
+    }
+    if (!editing.company_id) return setFormError("Select an active company.");
+
+    // Marketing Central: strict intake/new_lead-only path matching RLS & guard_lead
+    if (isMarketing) {
+      setBusy(true);
+      try {
+        if (editing.id) {
+          // Do NOT include company_id, status, assigned_to, or SLA columns on UPDATE
+          const { error: updErr } = await supabase
+            .from("leads")
+            .update({
+              title: clientName,
+              contact_name: clientName,
+              phone,
+              location: editing.location?.trim() || null,
+              source: editing.source || "meta_ads",
+              expected_value: Number(editing.expected_value) || 0,
+              notes: editing.notes?.trim() || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", editing.id);
+
+          if (updErr) throw updErr;
+        } else {
+          const { error: insErr } = await supabase.from("leads").insert({
+            company_id: Number(editing.company_id),
+            title: clientName,
+            contact_name: clientName,
+            phone,
+            location: editing.location?.trim() || null,
+            source: editing.source || "meta_ads",
+            status: "new_lead",
+            expected_value: Number(editing.expected_value) || 0,
+            notes: editing.notes?.trim() || null,
+            assigned_to: null,
+            created_by: myId,
+            updated_at: new Date().toISOString(),
+          });
+
+          if (insErr) throw insErr;
+        }
+
+        closeDrawer();
+        await load();
+        void fetchAllData?.();
+        showNotice(editing.id ? "Lead updated." : "Lead submitted.");
+      } catch (err: any) {
+        setFormError(
+          err.message ||
+            "Could not save lead. It may have moved past New Lead."
+        );
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     if (editing.status === "on_hold" && !editing.reopen_date) {
-      return setFormError("Select a re-open date before placing this lead on hold.");
+      return setFormError(
+        "Select a re-open date before placing this lead on hold."
+      );
     }
     if (editing.status === "lost" && !editing.loss_reason?.trim()) {
-      return setFormError("Enter a loss reason before marking this lead as lost.");
+      return setFormError(
+        "Enter a loss reason before marking this lead as lost."
+      );
     }
 
     if (editing.id && editing.status === "converted" && !savedLead?.project_id) {
@@ -582,8 +963,10 @@ export default function PipelinePage() {
         expected_value: Number(editing.expected_value) || 0,
         follow_up_date: editing.follow_up_date || null,
         next_followup_at: nextFollowupIso,
-        reopen_date: editing.status === "on_hold" ? editing.reopen_date || null : null,
-        loss_reason: editing.status === "lost" ? editing.loss_reason?.trim() || null : null,
+        reopen_date:
+          editing.status === "on_hold" ? editing.reopen_date || null : null,
+        loss_reason:
+          editing.status === "lost" ? editing.loss_reason?.trim() || null : null,
         notes: editing.notes?.trim() || null,
         assigned_to: editing.assigned_to ? Number(editing.assigned_to) : null,
         updated_at: new Date().toISOString(),
@@ -606,7 +989,7 @@ export default function PipelinePage() {
   };
 
   const handleDeleteLead = async () => {
-    if (!editing?.id) return;
+    if (!editing?.id || !isAdmin) return;
     setBusy(true);
     setFormError("");
     try {
@@ -626,9 +1009,11 @@ export default function PipelinePage() {
   };
 
   const handleGenerateOtpAgreement = async () => {
-    if (!savedLead) return;
+    if (!savedLead || !canManageOps) return;
     if (!savedLead.customer_id) {
-      return setFormError("Save this lead with a valid phone number first to link a client record.");
+      return setFormError(
+        "Save this lead with a valid phone number first to link a client record."
+      );
     }
 
     setBusy(true);
@@ -644,7 +1029,9 @@ export default function PipelinePage() {
           savedLead.contact_name || savedLead.title
         }\nPhone: ${savedLead.phone || "N/A"}\nEstimated Value: ${money(
           savedLead.expected_value
-        )}\n\nScope & Notes:\n${savedLead.notes || "As discussed."}\n\nAccepted via OTP verification.`;
+        )}\n\nScope & Notes:\n${
+          savedLead.notes || "As discussed."
+        }\n\nAccepted via OTP verification.`;
 
       const { data, error: agError } = await supabase
         .from("client_agreements")
@@ -672,21 +1059,24 @@ export default function PipelinePage() {
 
   const handleConvertSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!convertModalLead || !convertForm.name.trim()) return;
+    if (!convertModalLead || !convertForm.name.trim() || !canManageOps) return;
     setConvertError("");
 
     setBusy(true);
     try {
-      const { error: convError } = await supabase.rpc("convert_lead_to_project", {
-        p_lead_id: convertModalLead.id,
-        p_project_name: convertForm.name.trim(),
-        p_description: convertForm.description.trim(),
-        p_total_value: Number(convertForm.total_value) || 0,
-        p_advance_paid: Number(convertForm.advance_paid) || 0,
-        p_start_date: convertForm.start_date || todayISO(),
-        p_due_date: convertForm.due_date || null,
-        p_actor_id: myId,
-      });
+      const { error: convError } = await supabase.rpc(
+        "convert_lead_to_project",
+        {
+          p_lead_id: convertModalLead.id,
+          p_project_name: convertForm.name.trim(),
+          p_description: convertForm.description.trim(),
+          p_total_value: Number(convertForm.total_value) || 0,
+          p_advance_paid: Number(convertForm.advance_paid) || 0,
+          p_start_date: convertForm.start_date || todayISO(),
+          p_due_date: convertForm.due_date || null,
+          p_actor_id: myId,
+        }
+      );
 
       if (convError) throw convError;
       setConvertModalLead(null);
@@ -702,17 +1092,20 @@ export default function PipelinePage() {
 
   const handleHandoffSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!handoffModalLead || !handoffTargetCompany) return;
+    if (!handoffModalLead || !handoffTargetCompany || !canManageOps) return;
     setHandoffError("");
 
     setBusy(true);
     try {
-      const { error: handoffErr } = await supabase.rpc("create_handoff_sub_lead", {
-        p_parent_lead_id: handoffModalLead.id,
-        p_target_company_id: Number(handoffTargetCompany),
-        p_notes: handoffNotes.trim() || null,
-        p_actor_id: myId,
-      });
+      const { error: handoffErr } = await supabase.rpc(
+        "create_handoff_sub_lead",
+        {
+          p_parent_lead_id: handoffModalLead.id,
+          p_target_company_id: Number(handoffTargetCompany),
+          p_notes: handoffNotes.trim() || null,
+          p_actor_id: myId,
+        }
+      );
 
       if (handoffErr) throw handoffErr;
       setHandoffModalLead(null);
@@ -729,15 +1122,108 @@ export default function PipelinePage() {
 
   if (!user) return null;
 
-  const labelCls = "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
-  const scopeLabel =
-    scope && companyNameOf(Number(scope))
-      ? companyNameOf(Number(scope)).toUpperCase()
-      : "LEAD PIPELINE";
+  if (isStaff) {
+    return (
+      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">
+          Lead Pipeline Restricted
+        </h2>
+        <p className="mt-2 text-sm text-slate-500">
+          Lead intake and pipeline management are handled by Global Admins,
+          Company Leads, Ops Managers, and Central Marketing. Check your Tasks
+          page for assigned work.
+        </p>
+      </div>
+    );
+  }
+
+  const labelCls =
+    "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
+  const scopeLabel = isMarketing
+    ? "CENTRAL MARKETING · AD ROI"
+    : scopeRootId && companyNameOf(scopeRootId)
+    ? companyNameOf(scopeRootId).toUpperCase()
+    : "LEAD PIPELINE";
 
   const renderLeadCard = (l: Lead, showStage = false) => {
+    const compName = companyNameOf(l.company_id, l.company_name);
+    const isOpening = openingLeadId === l.id;
+
+    // Sanitized card for Central Marketing (ZERO phone, email, name, location, or notes)
+    if (isMarketing) {
+      const canEditThis = Boolean(l.is_mine && l.status === "new_lead");
+      return (
+        <article
+          key={l.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => void openDrawer(l)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              void openDrawer(l);
+            }
+          }}
+          className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-blue-300/80 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/30"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="truncate text-[15px] font-bold text-[#0f172a]">
+                {compName || `Company #${l.company_id}`}
+              </h3>
+              <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                Lead #{l.id} · {SOURCE_LABELS[l.source || "manual"] || "Manual"}
+              </p>
+            </div>
+            {l.source === "radix_app" ? (
+              <RadixBadge isIbp={l.is_ibp} />
+            ) : showStage ? (
+              <StagePill status={l.status} />
+            ) : null}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {canEditThis ? (
+              <span className="rounded-md bg-[#eff5ff] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1d4ed8]">
+                Editable (My New Lead)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <Lock size={10} /> ROI View-Only
+              </span>
+            )}
+            {isOpening && (
+              <Loader2 size={13} className="animate-spin text-[#1f2f7a]" />
+            )}
+          </div>
+
+          {l.status === "lost" && l.loss_reason && (
+            <p className="mt-2.5 line-clamp-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+              {l.loss_reason}
+            </p>
+          )}
+
+          <div className="mt-4 flex items-end justify-between gap-3 border-t border-slate-100 pt-3.5">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Est. Value
+              </p>
+              <p className="mt-0.5 text-[16px] font-bold tabular-nums text-[#0f172a]">
+                {money(l.expected_value)}
+              </p>
+            </div>
+            <span className="text-xs font-medium tabular-nums text-slate-500">
+              {formatDate(l.created_at)}
+            </span>
+          </div>
+        </article>
+      );
+    }
+
     const liveSla = computeLiveSla(l);
-    const compName = companyNameOf(l.company_id);
     const waUrl = buildWhatsAppUrl(l, compName);
     const isOverdueBorder =
       liveSla === "red_24h"
@@ -751,11 +1237,11 @@ export default function PipelinePage() {
         key={l.id}
         role="button"
         tabIndex={0}
-        onClick={() => openDrawer(l)}
+        onClick={() => void openDrawer(l)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            openDrawer(l);
+            void openDrawer(l);
           }
         }}
         className={`group flex cursor-pointer flex-col rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-blue-300/80 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/30 ${isOverdueBorder}`}
@@ -802,19 +1288,31 @@ export default function PipelinePage() {
         <div className="mt-3.5 space-y-1.5 text-[13px] text-slate-600">
           {compName && (
             <p className="flex items-center gap-2 truncate">
-              <Building2 size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+              <Building2
+                size={14}
+                className="shrink-0 text-slate-400"
+                aria-hidden="true"
+              />
               <span className="truncate">{compName}</span>
             </p>
           )}
           {l.location && (
             <p className="flex items-center gap-2 truncate">
-              <MapPin size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
+              <MapPin
+                size={14}
+                className="shrink-0 text-slate-400"
+                aria-hidden="true"
+              />
               <span className="truncate">{l.location}</span>
             </p>
           )}
           {l.status === "on_hold" && l.reopen_date && (
             <p className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-              <CalendarClock size={14} className="shrink-0 text-slate-500" aria-hidden="true" />
+              <CalendarClock
+                size={14}
+                className="shrink-0 text-slate-500"
+                aria-hidden="true"
+              />
               Re-opens {formatDate(l.reopen_date)}
             </p>
           )}
@@ -892,8 +1390,14 @@ export default function PipelinePage() {
             {scopeLabel}
           </span>
           <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-[#0f172a] sm:text-[38px] sm:leading-none">
-            {level === "employee" ? "My Leads." : "Leads."}
+            {isMarketing ? "Leads & Ad ROI." : "Leads."}
           </h1>
+          {isMarketing && (
+            <p className="mt-1.5 text-xs font-medium text-slate-500">
+              Submit leads for active companies. Client contact details and
+              internal notes remain hidden for ad ROI tracking.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -931,8 +1435,8 @@ export default function PipelinePage() {
           <button
             type="button"
             className={`${btnPrimary} flex-1 sm:flex-none`}
-            disabled={!myId && level !== "admin"}
-            onClick={() => openDrawer()}
+            disabled={(!myId && !isAdmin) || intakeCompanies.length === 0}
+            onClick={() => void openDrawer()}
           >
             <Plus size={16} /> Add Lead
           </button>
@@ -942,8 +1446,16 @@ export default function PipelinePage() {
       <div className="flex flex-col gap-3 border-b border-slate-200 pb-0 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex gap-6 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[
-            { id: "active" as const, label: "Active Leads", count: openLeads.length },
-            { id: "closed" as const, label: "Converted & Lost", count: closedLeads.length },
+            {
+              id: "active" as const,
+              label: "Active Leads",
+              count: openLeads.length,
+            },
+            {
+              id: "closed" as const,
+              label: "Converted & Lost",
+              count: closedLeads.length,
+            },
             { id: "all" as const, label: "All Stages", count: leads.length },
           ].map((item) => {
             const active = tab === item.id;
@@ -954,13 +1466,17 @@ export default function PipelinePage() {
                 aria-pressed={active}
                 onClick={() => switchTab(item.id)}
                 className={`relative inline-flex items-center gap-2 whitespace-nowrap pb-3.5 text-sm font-bold transition ${
-                  active ? "text-[#142352]" : "text-slate-500 hover:text-slate-800"
+                  active
+                    ? "text-[#142352]"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <span>{item.label}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                    active ? "bg-[#eff5ff] text-[#1d4ed8]" : "bg-slate-100 text-slate-500"
+                    active
+                      ? "bg-[#eff5ff] text-[#1d4ed8]"
+                      : "bg-slate-100 text-slate-500"
                   }`}
                 >
                   {item.count}
@@ -979,27 +1495,33 @@ export default function PipelinePage() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3 text-xs font-semibold text-slate-500">
           <span>
             Open Value{" "}
-            <strong className="ml-1 tabular-nums text-[#0f172a]">{money(openValue)}</strong>
+            <strong className="ml-1 tabular-nums text-[#0f172a]">
+              {money(openValue)}
+            </strong>
           </span>
-          <button
-            type="button"
-            aria-pressed={slaOnly}
-            onClick={() => setSlaOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
-              slaOnly
-                ? "border-rose-300 bg-rose-50 text-rose-700"
-                : slaRiskCount > 0
-                ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            SLA Alerts <strong className="tabular-nums">{slaRiskCount}</strong>
-          </button>
+          {!isMarketing && (
+            <button
+              type="button"
+              aria-pressed={slaOnly}
+              onClick={() => setSlaOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                slaOnly
+                  ? "border-rose-300 bg-rose-50 text-rose-700"
+                  : slaRiskCount > 0
+                  ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              SLA Alerts <strong className="tabular-nums">{slaRiskCount}</strong>
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={sourceFilter === "radix_app"}
             onClick={() =>
-              setSourceFilter((prev) => (prev === "radix_app" ? "" : "radix_app"))
+              setSourceFilter((prev) =>
+                prev === "radix_app" ? "" : "radix_app"
+              )
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
               sourceFilter === "radix_app"
@@ -1011,7 +1533,9 @@ export default function PipelinePage() {
           </button>
           <span className="hidden md:inline">
             Converted{" "}
-            <strong className="ml-1 tabular-nums text-emerald-700">{convertedCount}</strong>
+            <strong className="ml-1 tabular-nums text-emerald-700">
+              {convertedCount}
+            </strong>
           </span>
         </div>
       </div>
@@ -1026,7 +1550,11 @@ export default function PipelinePage() {
             />
             <input
               aria-label="Search leads"
-              placeholder="Search by client name, phone, location, or company..."
+              placeholder={
+                isMarketing
+                  ? "Search by company, source, stage, or lead #..."
+                  : "Search by client name, phone, location, or company..."
+              }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
@@ -1043,6 +1571,23 @@ export default function PipelinePage() {
           </button>
 
           <div className="hidden items-center gap-2 sm:flex">
+            {canFilterByCompany && (
+              <select
+                aria-label="Filter by company"
+                className={`${selectPillCls} max-w-[170px]`}
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value)}
+              >
+                <option value="">All Companies</option>
+                {filterableCompanies.map((c: any) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                    {c.status === "on_hold" ? " (On Hold)" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
               aria-label="Filter by stage"
               className={`${selectPillCls} min-w-[140px]`}
@@ -1071,7 +1616,7 @@ export default function PipelinePage() {
               ))}
             </select>
 
-            {level !== "employee" && (
+            {!isMarketing && (
               <select
                 aria-label="Filter by owner"
                 className={`${selectPillCls} min-w-[144px]`}
@@ -1080,7 +1625,19 @@ export default function PipelinePage() {
               >
                 <option value="">All Owners</option>
                 <option value="none">Unassigned</option>
-                {(scope ? teamForCompany(scope) : employees).map((e: any) => (
+                {(companyFilter
+                  ? teamForCompany(Number(companyFilter))
+                  : isGlobalAdminView
+                  ? employees.filter((e: any) => e.is_active !== false)
+                  : employees.filter(
+                      (e: any) =>
+                        e.is_active !== false &&
+                        (scopeCompanyIds.includes(Number(e.company_id)) ||
+                          e.company_roles?.some((cr: any) =>
+                            scopeCompanyIds.includes(Number(cr.company_id))
+                          ))
+                    )
+                ).map((e: any) => (
                   <option key={e.id} value={String(e.id)}>
                     {e.name}
                   </option>
@@ -1103,6 +1660,23 @@ export default function PipelinePage() {
 
         {showFiltersMobile && (
           <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 sm:hidden">
+            {canFilterByCompany && (
+              <select
+                aria-label="Filter by company"
+                className={`${selectPillCls} col-span-2`}
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value)}
+              >
+                <option value="">All Companies</option>
+                {filterableCompanies.map((c: any) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                    {c.status === "on_hold" ? " (On Hold)" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
               aria-label="Filter by stage"
               className={selectPillCls}
@@ -1131,7 +1705,7 @@ export default function PipelinePage() {
               ))}
             </select>
 
-            {level !== "employee" && (
+            {!isMarketing && (
               <select
                 aria-label="Filter by owner"
                 className={`${selectPillCls} col-span-2`}
@@ -1140,11 +1714,13 @@ export default function PipelinePage() {
               >
                 <option value="">All Owners</option>
                 <option value="none">Unassigned</option>
-                {(scope ? teamForCompany(scope) : employees).map((e: any) => (
-                  <option key={e.id} value={String(e.id)}>
-                    {e.name}
-                  </option>
-                ))}
+                {employees
+                  .filter((e: any) => e.is_active !== false)
+                  .map((e: any) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {e.name}
+                    </option>
+                  ))}
               </select>
             )}
 
@@ -1180,12 +1756,13 @@ export default function PipelinePage() {
         </div>
       )}
 
-      {!myId && level !== "admin" && (
+      {!myId && !isAdmin && (
         <p
           role="alert"
           className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800"
         >
-          Your account is not linked to an employee record. Contact an administrator.
+          Your account is not linked to an active employee record. Contact an
+          administrator.
         </p>
       )}
 
@@ -1201,24 +1778,30 @@ export default function PipelinePage() {
       ) : shown.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
           <p className="text-base font-bold text-[#0f172a]">
-            {leads.length ? "No leads match these filters" : "No leads recorded yet"}
+            {leads.length
+              ? "No leads match these filters"
+              : "No leads recorded yet"}
           </p>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500">
             {leads.length
               ? "Try clearing your search or switching to another stage tab."
-              : "Add your first enquiry to track follow-ups and project conversions."}
+              : "Add your first enquiry to track follow-ups and campaign conversions."}
           </p>
           <div className="mt-5 flex justify-center gap-2">
             {leads.length > 0 && hasFilters ? (
-              <button type="button" className={btnSecondary} onClick={resetFilters}>
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={resetFilters}
+              >
                 Clear Filters
               </button>
             ) : (
               <button
                 type="button"
                 className={btnPrimary}
-                disabled={!myId && level !== "admin"}
-                onClick={() => openDrawer()}
+                disabled={(!myId && !isAdmin) || intakeCompanies.length === 0}
+                onClick={() => void openDrawer()}
               >
                 <Plus size={16} /> Add Lead
               </button>
@@ -1280,98 +1863,283 @@ export default function PipelinePage() {
           </div>
 
           <div className="hidden overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] md:block">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-slate-200 bg-[#f8fafc] text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3.5 pl-5 pr-3">Client</th>
-                  <th className="px-3 py-3.5">Stage & SLA</th>
-                  <th className="px-3 py-3.5 text-right">Est. Value</th>
-                  <th className="px-3 py-3.5">Follow-up</th>
-                  <th className="px-3 py-3.5">Owner</th>
-                  <th className="py-3.5 pl-3 pr-5 text-right">Contact</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {shown.map((l) => {
-                  const liveSla = computeLiveSla(l);
-                  const compName = companyNameOf(l.company_id);
-                  const waUrl = buildWhatsAppUrl(l, compName);
-
-                  return (
+            {isMarketing ? (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-[#f8fafc] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3.5 pl-5 pr-3">Company</th>
+                    <th className="px-3 py-3.5">Source</th>
+                    <th className="px-3 py-3.5">Stage</th>
+                    <th className="px-3 py-3.5 text-right">Est. Value</th>
+                    <th className="px-3 py-3.5">Loss Reason</th>
+                    <th className="py-3.5 pl-3 pr-5 text-right">Created</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {shown.map((l) => (
                     <tr
                       key={l.id}
-                      onClick={() => openDrawer(l)}
+                      onClick={() => void openDrawer(l)}
                       className="cursor-pointer transition hover:bg-[#f8fafc]"
                     >
                       <td className="py-4 pl-5 pr-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[#0f172a]">
-                            {l.contact_name || l.title}
-                          </span>
-                          {l.source === "radix_app" && <RadixBadge isIbp={l.is_ibp} />}
-                        </div>
+                        <p className="font-bold text-[#0f172a]">
+                          {companyNameOf(l.company_id, l.company_name)}
+                        </p>
                         <p className="mt-0.5 text-xs text-slate-500">
-                          {[compName, l.location, l.phone].filter(Boolean).join(" · ")}
+                          Lead #{l.id}
+                          {l.is_mine && l.status === "new_lead"
+                            ? " · Editable"
+                            : " · View-only"}
                         </p>
                       </td>
-
                       <td className="px-3 py-4">
-                        <div className="flex flex-col items-start gap-1">
-                          <StagePill status={l.status} />
-                          <SlaIndicator sla={liveSla} />
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-slate-700">
+                            {SOURCE_LABELS[l.source || "manual"] || l.source}
+                          </span>
+                          {l.source === "radix_app" && (
+                            <RadixBadge isIbp={l.is_ibp} />
+                          )}
                         </div>
                       </td>
-
+                      <td className="px-3 py-4">
+                        <StagePill status={l.status} />
+                      </td>
                       <td className="px-3 py-4 text-right font-bold tabular-nums text-[#0f172a]">
                         {money(l.expected_value)}
                       </td>
-
-                      <td className="px-3 py-4 text-xs font-medium text-slate-600 tabular-nums">
-                        {l.status === "on_hold" && l.reopen_date
-                          ? `Re-open ${formatDate(l.reopen_date)}`
-                          : formatDate(l.follow_up_date)}
+                      <td className="px-3 py-4 text-xs text-slate-600 max-w-[200px] truncate">
+                        {l.loss_reason || "—"}
                       </td>
-
-                      <td className="px-3 py-4 text-xs text-slate-600">
-                        {nameOf(l.assigned_to)}
-                      </td>
-
-                      <td className="py-4 pl-3 pr-5">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {l.phone && (
-                            <a
-                              href={`tel:${l.phone}`}
-                              onClick={(e) => e.stopPropagation()}
-                              aria-label={`Call ${l.contact_name || l.phone}`}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
-                            >
-                              <Phone size={15} />
-                            </a>
-                          )}
-                          {waUrl && (
-                            <a
-                              href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              aria-label={`WhatsApp ${l.contact_name || l.phone}`}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
-                            >
-                              <MessageCircle size={15} />
-                            </a>
-                          )}
-                          <ChevronRight size={16} className="ml-1 text-slate-300" />
-                        </div>
+                      <td className="py-4 pl-3 pr-5 text-right text-xs font-medium tabular-nums text-slate-600">
+                        {formatDate(l.created_at)}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-[#f8fafc] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3.5 pl-5 pr-3">Client</th>
+                    <th className="px-3 py-3.5">Stage & SLA</th>
+                    <th className="px-3 py-3.5 text-right">Est. Value</th>
+                    <th className="px-3 py-3.5">Follow-up</th>
+                    <th className="px-3 py-3.5">Owner</th>
+                    <th className="py-3.5 pl-3 pr-5 text-right">Contact</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {shown.map((l) => {
+                    const liveSla = computeLiveSla(l);
+                    const compName = companyNameOf(l.company_id);
+                    const waUrl = buildWhatsAppUrl(l, compName);
+
+                    return (
+                      <tr
+                        key={l.id}
+                        onClick={() => void openDrawer(l)}
+                        className="cursor-pointer transition hover:bg-[#f8fafc]"
+                      >
+                        <td className="py-4 pl-5 pr-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#0f172a]">
+                              {l.contact_name || l.title}
+                            </span>
+                            {l.source === "radix_app" && (
+                              <RadixBadge isIbp={l.is_ibp} />
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {[compName, l.location, l.phone]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </td>
+
+                        <td className="px-3 py-4">
+                          <div className="flex flex-col items-start gap-1">
+                            <StagePill status={l.status} />
+                            <SlaIndicator sla={liveSla} />
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-4 text-right font-bold tabular-nums text-[#0f172a]">
+                          {money(l.expected_value)}
+                        </td>
+
+                        <td className="px-3 py-4 text-xs font-medium text-slate-600 tabular-nums">
+                          {l.status === "on_hold" && l.reopen_date
+                            ? `Re-open ${formatDate(l.reopen_date)}`
+                            : formatDate(l.follow_up_date)}
+                        </td>
+
+                        <td className="px-3 py-4 text-xs text-slate-600">
+                          {nameOf(l.assigned_to)}
+                        </td>
+
+                        <td className="py-4 pl-3 pr-5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {l.phone && (
+                              <a
+                                href={`tel:${l.phone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                aria-label={`Call ${l.contact_name || l.phone}`}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
+                              >
+                                <Phone size={15} />
+                              </a>
+                            )}
+                            {waUrl && (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                aria-label={`WhatsApp ${
+                                  l.contact_name || l.phone
+                                }`}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+                              >
+                                <MessageCircle size={15} />
+                              </a>
+                            )}
+                            <ChevronRight
+                              size={16}
+                              className="ml-1 text-slate-300"
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </>
       )}
 
+      {/* SANITIZED READ-ONLY ROI DRAWER FOR CENTRAL MARKETING */}
+      {roiViewing && (
+        <dialog
+          ref={dialog}
+          aria-label="Campaign Lead ROI Details"
+          onClick={(e) => {
+            if (e.target === dialog.current) closeDrawer();
+          }}
+          onCancel={(e) => {
+            e.preventDefault();
+            closeDrawer();
+          }}
+          className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[460px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-[2px]"
+        >
+          <div className="flex h-full flex-col">
+            <header className="shrink-0 border-b border-slate-200 px-5 py-5 sm:px-6 flex items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl font-bold text-[#0f172a]">
+                    Lead #{roiViewing.id}
+                  </h2>
+                  {roiViewing.source === "radix_app" && (
+                    <RadixBadge isIbp={roiViewing.is_ibp} large />
+                  )}
+                </div>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  Ad ROI View · Non-sensitive status only
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={closeDrawer}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
+              >
+                <X size={17} />
+              </button>
+            </header>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs font-medium text-slate-600">
+                <Lock size={14} className="shrink-0 text-slate-500" />
+                Client phone, email, and internal notes are restricted. Leads
+                become view-only once picked up past New Lead.
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200/80 bg-[#f8fafc] p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Company
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-[#0f172a]">
+                    {roiViewing.company_name ||
+                      companyNameOf(roiViewing.company_id)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-[#f8fafc] p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Source
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-[#0f172a]">
+                    {SOURCE_LABELS[roiViewing.source || "manual"] ||
+                      roiViewing.source}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-[#f8fafc] p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Stage
+                  </p>
+                  <div className="mt-1.5">
+                    <StagePill status={roiViewing.status} />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-[#f8fafc] p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Est. Value
+                  </p>
+                  <p className="mt-1 text-sm font-bold tabular-nums text-[#0f172a]">
+                    {money(roiViewing.expected_value)}
+                  </p>
+                </div>
+                <div className="col-span-2 rounded-xl border border-slate-200/80 bg-[#f8fafc] p-3.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Created Date
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-[#0f172a]">
+                    {new Date(roiViewing.created_at).toLocaleString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </div>
+                {roiViewing.loss_reason && (
+                  <div className="col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-rose-700">
+                      Loss Reason
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-rose-900">
+                      {roiViewing.loss_reason}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <footer className="shrink-0 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 flex justify-end">
+              <button type="button" onClick={closeDrawer} className={btnSecondary}>
+                Close
+              </button>
+            </footer>
+          </div>
+        </dialog>
+      )}
+
+      {/* LEAD CREATE / EDIT DRAWER */}
       {editing && (
         <dialog
           ref={dialog}
@@ -1385,13 +2153,19 @@ export default function PipelinePage() {
           }}
           className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[540px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-[2px]"
         >
-          <form onSubmit={handleSaveLead} noValidate className="flex h-full flex-col">
+          <form
+            onSubmit={handleSaveLead}
+            noValidate
+            className="flex h-full flex-col"
+          >
             <header className="shrink-0 border-b border-slate-200 px-5 py-5 sm:px-6">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="truncate text-xl font-bold text-[#0f172a]">
-                      {isNew ? "New Lead" : editing.contact_name || editing.title}
+                      {isNew
+                        ? "New Lead"
+                        : editing.contact_name || editing.title}
                     </h2>
                     {editing.source === "radix_app" && (
                       <RadixBadge isIbp={editing.is_ibp} large />
@@ -1400,8 +2174,12 @@ export default function PipelinePage() {
                   <p className="mt-1 text-xs font-medium text-slate-500">
                     {isNew
                       ? "Phone number auto-links to the Master Client database."
-                      : `Lead #${editing.id} · ${companyNameOf(editing.company_id)}${
-                          editing.parent_lead_id ? ` · From Lead #${editing.parent_lead_id}` : ""
+                      : `Lead #${editing.id} · ${companyNameOf(
+                          editing.company_id
+                        )}${
+                          editing.parent_lead_id
+                            ? ` · From Lead #${editing.parent_lead_id}`
+                            : ""
                         }`}
                   </p>
                 </div>
@@ -1416,7 +2194,7 @@ export default function PipelinePage() {
                 </button>
               </div>
 
-              {!isNew && savedLead && (
+              {!isNew && !isMarketing && savedLead && (
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {savedLead.phone && (
                     <a
@@ -1428,7 +2206,10 @@ export default function PipelinePage() {
                   )}
                   {savedLead.phone && (
                     <a
-                      href={buildWhatsAppUrl(savedLead, companyNameOf(savedLead.company_id))}
+                      href={buildWhatsAppUrl(
+                        savedLead,
+                        companyNameOf(savedLead.company_id)
+                      )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
@@ -1436,18 +2217,20 @@ export default function PipelinePage() {
                       <MessageCircle size={13} /> WhatsApp
                     </a>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHandoffError("");
-                      setHandoffModalLead(savedLead);
-                      setHandoffTargetCompany("");
-                      setHandoffNotes("");
-                    }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-blue-200 bg-[#eff5ff] px-3.5 text-xs font-semibold text-[#1f2f7a] transition hover:bg-blue-100/70"
-                  >
-                    <ArrowRightLeft size={13} /> Cross-Company Handoff
-                  </button>
+                  {canManageOps && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHandoffError("");
+                        setHandoffModalLead(savedLead);
+                        setHandoffTargetCompany("");
+                        setHandoffNotes("");
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-blue-200 bg-[#eff5ff] px-3.5 text-xs font-semibold text-[#1f2f7a] transition hover:bg-blue-100/70"
+                    >
+                      <ArrowRightLeft size={13} /> Cross-Company Handoff
+                    </button>
+                  )}
                 </div>
               )}
             </header>
@@ -1456,37 +2239,55 @@ export default function PipelinePage() {
               {locked && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
                   <Lock size={14} className="shrink-0" />
-                  Converted to Project #{savedLead?.project_id}. Read-only for non-admin accounts.
+                  Converted to Project #{savedLead?.project_id}. Read-only for
+                  non-admin accounts.
                 </div>
               )}
 
-              {!isNew && editing.status === "agreement_pending" && (
-                <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-[#eff5ff] p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs font-bold text-[#142352]">Client Agreement Ready</p>
-                    <p className="mt-0.5 text-xs text-slate-600">
-                      Generate an OTP verification agreement for this client.
-                    </p>
+              {isMarketing && !isNew && (
+                <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-[#eff5ff] px-4 py-3 text-xs font-medium text-[#142352]">
+                  Editable while in <strong>New Lead</strong>. Once an Ops
+                  Manager moves this stage, it locks to read-only status.
+                </div>
+              )}
+
+              {!isNew &&
+                !isMarketing &&
+                canManageOps &&
+                editing.status === "agreement_pending" && (
+                  <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-[#eff5ff] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-[#142352]">
+                        Client Agreement Ready
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        Generate an OTP verification agreement for this client.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleGenerateOtpAgreement()}
+                      className={btnPrimary}
+                    >
+                      <FileSignature size={15} /> Generate OTP Agreement
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleGenerateOtpAgreement()}
-                    className={btnPrimary}
-                  >
-                    <FileSignature size={15} /> Generate OTP Agreement
-                  </button>
-                </div>
-              )}
+                )}
 
-              <fieldset disabled={busy || locked} className="grid gap-4 sm:grid-cols-2">
+              <fieldset
+                disabled={busy || locked}
+                className="grid gap-4 sm:grid-cols-2"
+              >
                 <label className={labelCls}>
                   Client Name *
                   <input
                     className={inputCls}
                     placeholder="Full name"
                     value={editing.contact_name ?? ""}
-                    onChange={(e) => patchEditing({ contact_name: e.target.value })}
+                    onChange={(e) =>
+                      patchEditing({ contact_name: e.target.value })
+                    }
                   />
                 </label>
 
@@ -1516,15 +2317,24 @@ export default function PipelinePage() {
                   <select
                     className={inputCls}
                     value={editing.company_id ?? ""}
-                    disabled={level !== "admin" && Boolean(scope)}
+                    disabled={
+                      (isMarketing && !isNew) ||
+                      (!isGlobalAdminView &&
+                        !isMarketing &&
+                        drawerCompanyOptions.length <= 1)
+                    }
                     onChange={(e) =>
-                      patchEditing({ company_id: Number(e.target.value), assigned_to: null })
+                      patchEditing({
+                        company_id: Number(e.target.value),
+                        assigned_to: null,
+                      })
                     }
                   >
-                    <option value="">Select company</option>
-                    {companies.map((c: any) => (
+                    <option value="">Select active company</option>
+                    {drawerCompanyOptions.map((c: any) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
+                        {c.status === "on_hold" ? " (On Hold)" : ""}
                       </option>
                     ))}
                   </select>
@@ -1534,7 +2344,9 @@ export default function PipelinePage() {
                   Source
                   <select
                     className={inputCls}
-                    value={editing.source ?? "manual"}
+                    value={
+                      editing.source ?? (isMarketing ? "meta_ads" : "manual")
+                    }
                     onChange={(e) => patchEditing({ source: e.target.value })}
                   >
                     {SOURCES.map((s) => (
@@ -1554,14 +2366,15 @@ export default function PipelinePage() {
                     value={editing.expected_value ?? 0}
                     onChange={(e) =>
                       patchEditing({
-                        expected_value: e.target.value === "" ? 0 : Number(e.target.value),
+                        expected_value:
+                          e.target.value === "" ? 0 : Number(e.target.value),
                       })
                     }
                   />
                 </label>
               </fieldset>
 
-              {!isNew && (
+              {!isNew && !isMarketing && (
                 <fieldset
                   disabled={busy || locked}
                   className="grid gap-4 rounded-2xl border border-slate-200/80 bg-[#f8fafc] p-4 sm:grid-cols-2"
@@ -1588,11 +2401,13 @@ export default function PipelinePage() {
                       className={inputCls}
                       type="date"
                       value={editing.follow_up_date ?? ""}
-                      onChange={(e) => patchEditing({ follow_up_date: e.target.value })}
+                      onChange={(e) =>
+                        patchEditing({ follow_up_date: e.target.value })
+                      }
                     />
                   </label>
 
-                  {level !== "employee" && (
+                  {canManageOps && (
                     <label className={`${labelCls} sm:col-span-2`}>
                       Assigned Owner
                       <select
@@ -1600,7 +2415,9 @@ export default function PipelinePage() {
                         value={editing.assigned_to ?? ""}
                         onChange={(e) =>
                           patchEditing({
-                            assigned_to: e.target.value ? Number(e.target.value) : null,
+                            assigned_to: e.target.value
+                              ? Number(e.target.value)
+                              : null,
                           })
                         }
                       >
@@ -1615,28 +2432,37 @@ export default function PipelinePage() {
                   )}
 
                   {editing.status === "on_hold" && (
-                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3`}>
+                    <label
+                      className={`${labelCls} sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3`}
+                    >
                       <span className="text-amber-900">
-                        Re-open Date * (SLA pauses and lead returns to Negotiation on this date)
+                        Re-open Date * (SLA pauses and lead returns to
+                        Negotiation on this date)
                       </span>
                       <input
                         className={inputCls}
                         type="date"
                         min={todayISO()}
                         value={editing.reopen_date ?? ""}
-                        onChange={(e) => patchEditing({ reopen_date: e.target.value })}
+                        onChange={(e) =>
+                          patchEditing({ reopen_date: e.target.value })
+                        }
                       />
                     </label>
                   )}
 
                   {editing.status === "lost" && (
-                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3`}>
+                    <label
+                      className={`${labelCls} sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3`}
+                    >
                       <span className="text-rose-900">Loss Reason *</span>
                       <input
                         className={inputCls}
                         placeholder="Budget mismatch, delayed timeline, competitor..."
                         value={editing.loss_reason ?? ""}
-                        onChange={(e) => patchEditing({ loss_reason: e.target.value })}
+                        onChange={(e) =>
+                          patchEditing({ loss_reason: e.target.value })
+                        }
                       />
                     </label>
                   )}
@@ -1666,14 +2492,17 @@ export default function PipelinePage() {
                       <button
                         key={child.id}
                         type="button"
-                        onClick={() => openDrawer(child)}
+                        onClick={() => void openDrawer(child)}
                         className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-blue-300"
                       >
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-[#0f172a]">
-                            {companyNameOf(child.company_id) || `Lead #${child.id}`}
+                            {companyNameOf(child.company_id) ||
+                              `Lead #${child.id}`}
                           </p>
-                          <p className="text-slate-500">{child.contact_name || child.title}</p>
+                          <p className="text-slate-500">
+                            {child.contact_name || child.title}
+                          </p>
                         </div>
                         <StagePill status={child.status} />
                       </button>
@@ -1720,7 +2549,7 @@ export default function PipelinePage() {
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {!isNew && level === "admin" && (
+                  {!isNew && isAdmin && (
                     <button
                       type="button"
                       className={`${btnDanger} mr-auto`}
@@ -1731,26 +2560,40 @@ export default function PipelinePage() {
                     </button>
                   )}
 
-                  {!isNew && level !== "employee" && savedLead && !savedLead.project_id && (
-                    <button
-                      type="button"
-                      className={btnSecondary}
-                      disabled={busy}
-                      onClick={() => {
-                        const snapshot = {
-                          contact_name: editing.contact_name?.trim() || savedLead.contact_name,
-                          title: editing.title?.trim() || savedLead.title,
-                          notes: editing.notes ?? savedLead.notes,
-                          expected_value:
-                            Number(editing.expected_value ?? savedLead.expected_value) || 0,
-                        };
-                        closeDrawer();
-                        openConvertModal(savedLead, snapshot);
-                      }}
-                    >
-                      <FolderPlus size={15} /> Convert to Project
-                    </button>
+                  {!isNew && !isAdmin && !isMarketing && (
+                    <span className="mr-auto text-[11px] font-medium text-slate-400">
+                      Mark Lost with reason to close
+                    </span>
                   )}
+
+                  {!isNew &&
+                    canManageOps &&
+                    savedLead &&
+                    !savedLead.project_id && (
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busy}
+                        onClick={() => {
+                          const snapshot = {
+                            contact_name:
+                              editing.contact_name?.trim() ||
+                              savedLead.contact_name,
+                            title: editing.title?.trim() || savedLead.title,
+                            notes: editing.notes ?? savedLead.notes,
+                            expected_value:
+                              Number(
+                                editing.expected_value ??
+                                  savedLead.expected_value
+                              ) || 0,
+                          };
+                          closeDrawer();
+                          openConvertModal(savedLead, snapshot);
+                        }}
+                      >
+                        <FolderPlus size={15} /> Convert to Project
+                      </button>
+                    )}
 
                   {!locked && (
                     <button
@@ -1758,7 +2601,11 @@ export default function PipelinePage() {
                       className={btnPrimary}
                       disabled={busy || !hasLeadChanges}
                     >
-                      {busy ? "Saving..." : isNew ? "Save Lead" : "Save Changes"}
+                      {busy
+                        ? "Saving..."
+                        : isNew
+                        ? "Save Lead"
+                        : "Save Changes"}
                     </button>
                   )}
                 </div>
@@ -1768,7 +2615,8 @@ export default function PipelinePage() {
         </dialog>
       )}
 
-      {convertModalLead && (
+      {/* CONVERT TO PROJECT MODAL */}
+      {convertModalLead && canManageOps && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1783,9 +2631,12 @@ export default function PipelinePage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#0f172a]">Convert to Project</h3>
+                <h3 className="text-lg font-bold text-[#0f172a]">
+                  Convert to Project
+                </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Enter full project scope, contract value, advance received, and dates.
+                  Enter full project scope, contract value, advance received,
+                  and dates.
                 </p>
               </div>
               <button
@@ -1814,7 +2665,9 @@ export default function PipelinePage() {
                   required
                   className={inputCls}
                   value={convertForm.name}
-                  onChange={(e) => setConvertForm({ ...convertForm, name: e.target.value })}
+                  onChange={(e) =>
+                    setConvertForm({ ...convertForm, name: e.target.value })
+                  }
                 />
               </label>
 
@@ -1829,7 +2682,8 @@ export default function PipelinePage() {
                   onChange={(e) =>
                     setConvertForm({
                       ...convertForm,
-                      total_value: e.target.value === "" ? 0 : Number(e.target.value),
+                      total_value:
+                        e.target.value === "" ? 0 : Number(e.target.value),
                     })
                   }
                 />
@@ -1845,7 +2699,8 @@ export default function PipelinePage() {
                   onChange={(e) =>
                     setConvertForm({
                       ...convertForm,
-                      advance_paid: e.target.value === "" ? 0 : Number(e.target.value),
+                      advance_paid:
+                        e.target.value === "" ? 0 : Number(e.target.value),
                     })
                   }
                 />
@@ -1857,7 +2712,12 @@ export default function PipelinePage() {
                   type="date"
                   className={inputCls}
                   value={convertForm.start_date}
-                  onChange={(e) => setConvertForm({ ...convertForm, start_date: e.target.value })}
+                  onChange={(e) =>
+                    setConvertForm({
+                      ...convertForm,
+                      start_date: e.target.value,
+                    })
+                  }
                 />
               </label>
 
@@ -1867,7 +2727,9 @@ export default function PipelinePage() {
                   type="date"
                   className={inputCls}
                   value={convertForm.due_date}
-                  onChange={(e) => setConvertForm({ ...convertForm, due_date: e.target.value })}
+                  onChange={(e) =>
+                    setConvertForm({ ...convertForm, due_date: e.target.value })
+                  }
                 />
               </label>
 
@@ -1879,7 +2741,10 @@ export default function PipelinePage() {
                   placeholder="Deliverables, specifications, or schedule details..."
                   value={convertForm.description}
                   onChange={(e) =>
-                    setConvertForm({ ...convertForm, description: e.target.value })
+                    setConvertForm({
+                      ...convertForm,
+                      description: e.target.value,
+                    })
                   }
                 />
               </label>
@@ -1906,7 +2771,8 @@ export default function PipelinePage() {
         </div>
       )}
 
-      {handoffModalLead && (
+      {/* CROSS-COMPANY HANDOFF MODAL */}
+      {handoffModalLead && canManageOps && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1921,7 +2787,9 @@ export default function PipelinePage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#0f172a]">Cross-Company Handoff</h3>
+                <h3 className="text-lg font-bold text-[#0f172a]">
+                  Cross-Company Handoff
+                </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Create a linked support lead for{" "}
                   <strong className="text-slate-800">
@@ -1957,14 +2825,12 @@ export default function PipelinePage() {
                 value={handoffTargetCompany}
                 onChange={(e) => setHandoffTargetCompany(e.target.value)}
               >
-                <option value="">Select company</option>
-                {companies
-                  .filter((c: any) => Number(c.id) !== Number(handoffModalLead.company_id))
-                  .map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                <option value="">Select active company</option>
+                {handoffTargetCompanies.map((c: any) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
               </select>
             </label>
 

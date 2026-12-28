@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "framer-motion";
 import {
@@ -29,16 +29,9 @@ import {
   X,
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useAuthStore } from "../store/authStore";
+import { getRoleLabel, getSubtreeCompanyIds, useAuthStore } from "../store/authStore";
 import { useDataStore } from "../store/dataStore";
 import { supabase } from "../supabase";
-
-const companyTypes = {
-  normal: "Standard Corporate",
-  academy: "Academy & Education",
-  construction: "Construction & Site Management",
-  technical: "Tech & Software Development",
-};
 
 const iconButton =
   "inline-grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-blue-50 hover:text-blue-800 disabled:opacity-40";
@@ -79,11 +72,6 @@ function notifStyle(type?: string) {
   }
 }
 
-/**
- * Active tab label: letters drift up and fade in one by one with a slow, eased
- * wave, then a soft blue glow travels through them once. Remounts (and replays)
- * each time the tab becomes active. Plain text when reduced motion is requested.
- */
 function LetterWave({ text, active }: { text: string; active: boolean }) {
   const reduce = useReducedMotion();
   if (!active || reduce) return <>{text}</>;
@@ -111,9 +99,19 @@ function LetterWave({ text, active }: { text: string; active: boolean }) {
 }
 
 export default function AppLayout() {
-  const { role, user, employeeId, companyId, signOut, activeWorkspace, setActiveWorkspace } = useAuthStore();
+  const {
+    role,
+    user,
+    employeeId,
+    companyId,
+    signOut,
+    activeWorkspace,
+    setActiveWorkspace,
+    permissions,
+  } = useAuthStore();
   const {
     companies,
+    businessTypes,
     employees,
     messages,
     notifications,
@@ -144,7 +142,13 @@ export default function AppLayout() {
   const [configurationError, setConfigurationError] = useState("");
 
   const admin = role === "admin";
-  const manager = admin || role === "head";
+  const isHead = role === "head";
+  const isOpsManager = role === "ops_manager";
+  const isMarketing = role === "marketing_central";
+  const isStaff = role === "user";
+  const isLeadership = admin || isHead;
+  const canManageOps = admin || isHead || isOpsManager;
+
   const dashboard = pathname === "/" || pathname.replace(/\/+$/, "") === "/dashboard";
   const workspaceId = admin ? activeWorkspace : activeWorkspace || companyId;
   const company = companies.find((item) => String(item.id) === String(workspaceId));
@@ -152,7 +156,7 @@ export default function AppLayout() {
   const brandAdmin =
     employees.find((employee) => employee.access_level === "admin" && employee.email === user?.email) ??
     employees.find((employee) => employee.access_level === "admin");
-  const brand = company?.name || "Zac Holdings";
+  const brand = isMarketing ? "ZAC Marketing" : company?.name || "Zac Holdings";
   const logo = company?.logo_url || brandAdmin?.profile_image_url;
   const name = me?.name || user?.email?.split("@")[0] || "User";
   const academy = company?.business_type === "academy" || company?.business_type?.includes("education");
@@ -161,38 +165,87 @@ export default function AppLayout() {
   const safeNotifications = notifications || [];
   const unreadNotifs = safeNotifications.filter((n: any) => !n.is_read).length;
 
-  const links: { to: string; label: string; compact?: string; icon: any }[] = [
-    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/projects", label: academy ? "Programs" : "Projects", icon: Briefcase },
-    { to: "/pipeline", label: "Leads & Projects", compact: "Pipeline", icon: FolderKanban },
-    { to: "/tasks", label: "Tasks", compact: "Tasks", icon: ListTodo },
-    ...(manager
-      ? [
-          { to: "/customers", label: academy ? "Students" : "Customers", icon: UserSquare2 },
-          { to: "/finance", label: "Finance", icon: Banknote },
-          { to: "/invoices", label: "Invoices", icon: FileText },
-          { to: "/agreements", label: "Agreements", icon: FileText },
-          { to: "/employees", label: "Personnel", icon: Users },
-        ]
-      : []),
-    { to: "/settings", label: "Settings", icon: Settings },
-  ];
+  // Dynamic finance visibility: respects allow_head_finance across Parent head subtree
+  const canShowFinance = useMemo(() => {
+    if (admin) return true;
+    if (!isHead) return false;
+    if (permissions?.canViewFinancials) return true;
+    if (workspaceId != null) {
+      const subtree = getSubtreeCompanyIds(companies, Number(workspaceId));
+      return subtree.some((cid) => {
+        const c = companies.find((item) => Number(item.id) === cid);
+        return c && c.allow_head_finance !== false;
+      });
+    }
+    return false;
+  }, [admin, isHead, permissions, workspaceId, companies]);
+
+  const canShowInvoices = canShowFinance || Boolean(permissions?.canViewGroupInvoices);
+
+  const links: { to: string; label: string; compact?: string; icon: any }[] = useMemo(() => {
+    if (isMarketing) {
+      return [
+        { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+        { to: "/pipeline", label: "Leads & Ad ROI", compact: "Leads", icon: FolderKanban },
+        { to: "/settings", label: "Settings", icon: Settings },
+      ];
+    }
+
+    if (isStaff) {
+      return [
+        { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+        { to: "/projects", label: academy ? "Programs" : "Projects", icon: Briefcase },
+        { to: "/tasks", label: "Tasks", compact: "Tasks", icon: ListTodo },
+        { to: "/settings", label: "Settings", icon: Settings },
+      ];
+    }
+
+    return [
+      { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/projects", label: academy ? "Programs" : "Projects", icon: Briefcase },
+      { to: "/pipeline", label: "Leads & Projects", compact: "Pipeline", icon: FolderKanban },
+      { to: "/tasks", label: "Tasks", compact: "Tasks", icon: ListTodo },
+      ...(canManageOps
+        ? [{ to: "/customers", label: academy ? "Students" : "Customers", icon: UserSquare2 }]
+        : []),
+      ...(canShowFinance ? [{ to: "/finance", label: "Finance", icon: Banknote }] : []),
+      ...(canShowInvoices ? [{ to: "/invoices", label: "Invoices", icon: FileText }] : []),
+      ...(canManageOps ? [{ to: "/agreements", label: "Agreements", icon: FileText }] : []),
+      ...(isLeadership ? [{ to: "/employees", label: "Personnel", icon: Users }] : []),
+      { to: "/settings", label: "Settings", icon: Settings },
+    ];
+  }, [isMarketing, isStaff, canManageOps, canShowFinance, canShowInvoices, isLeadership, academy]);
 
   const myMessages = messages.filter((message) => employeeId != null && message.receiver_id == employeeId);
   const unread = myMessages.filter((message) => !message.is_read).length;
   const directoryCompany = admin ? activeWorkspace || (directory === "all" ? null : directory) : companyId;
+
+  const allowedCompanyIds = useMemo(() => {
+    if (admin || isMarketing || workspaceId == null) return null;
+    return isHead ? getSubtreeCompanyIds(companies, Number(workspaceId)) : [Number(workspaceId)];
+  }, [admin, isMarketing, workspaceId, isHead, companies]);
+
   const contacts = employees.filter((employee) => {
     if (employee.id == employeeId) return false;
+    if (employee.is_active === false) return false;
     if (employee.access_level === "admin" || (admin && !directoryCompany)) return true;
+
+    const targetIds = admin
+      ? directoryCompany != null
+        ? [Number(directoryCompany)]
+        : null
+      : allowedCompanyIds;
+
+    if (!targetIds) return true;
     return (
-      directoryCompany != null &&
-      (String(employee.company_id) === String(directoryCompany) ||
-        (Array.isArray(employee.company_roles) &&
-          employee.company_roles.some(
-            (link: { company_id: number }) => String(link.company_id) === String(directoryCompany)
-          )))
+      targetIds.includes(Number(employee.company_id)) ||
+      (Array.isArray(employee.company_roles) &&
+        employee.company_roles.some((link: { company_id: number }) =>
+          targetIds.includes(Number(link.company_id))
+        ))
     );
   });
+
   const contact = contacts.find((employee) => employee.id === contactId);
   const conversation =
     contact && employeeId != null
@@ -286,11 +339,11 @@ export default function AppLayout() {
     setNotifOpen(false);
     const type = String(n.type || "");
     if (n.entity_type === "lead" || type.includes("lead") || type.startsWith("sla_")) {
-      navigate("/pipeline");
+      navigate(isStaff ? "/dashboard" : "/pipeline");
     } else if (n.entity_type === "task" || type.startsWith("task_")) {
-      navigate("/tasks");
+      navigate(isMarketing ? "/dashboard" : "/tasks");
     } else if (n.entity_type === "project") {
-      navigate("/projects");
+      navigate(isMarketing ? "/dashboard" : "/projects");
     }
   }
 
@@ -395,7 +448,10 @@ export default function AppLayout() {
         {me?.profile_image_url && <img src={me.profile_image_url} alt="" className="size-8 rounded-full object-cover" />}
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{name}</p>
-          <p className="text-xs capitalize text-slate-500">{role || "User"}</p>
+          <p className="truncate text-xs text-slate-500">
+            {getRoleLabel(role)}
+            {permissions?.isParentHeadRollup ? " · Parent Roll-Up" : ""}
+          </p>
         </div>
       </div>
       {admin && activeWorkspace && (
@@ -422,7 +478,14 @@ export default function AppLayout() {
       <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-blue-950 text-sm font-bold text-white">
         {logo ? <img src={logo} alt="" className="size-full bg-white object-contain" /> : brand.charAt(0)}
       </span>
-      <span className="truncate text-sm font-bold">{brand}</span>
+      <div className="min-w-0">
+        <span className="block truncate text-sm font-bold leading-tight">{brand}</span>
+        {admin && company?.status === "on_hold" && (
+          <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-800">
+            On Hold
+          </span>
+        )}
+      </div>
     </div>
   );
 
@@ -445,17 +508,20 @@ export default function AppLayout() {
                   className="min-h-11 rounded-lg border border-slate-200 px-2"
                 >
                   <option value="">Choose a framework</option>
-                  {Object.entries(companyTypes).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                  {businessTypes.map((type: any) => (
+                    <option key={type.slug} value={type.slug}>{type.label}</option>
                   ))}
                 </select>
               </label>
             ))}
           </div>
+          {businessTypes.length === 0 && (
+            <p className="mt-3 text-xs text-amber-700">No workspace types found in the database yet.</p>
+          )}
           {configurationError && <p role="alert" className="mt-3 text-sm text-rose-700">{configurationError}</p>}
           <button
             type="button"
-            disabled={configuring || unclassified.some((item) => !classifications[item.id])}
+            disabled={configuring || businessTypes.length === 0 || unclassified.some((item) => !classifications[item.id])}
             onClick={() => void saveCompanies()}
             className="mt-4 min-h-11 w-full rounded-xl bg-blue-950 px-4 font-semibold text-white disabled:opacity-45"
           >
@@ -466,7 +532,7 @@ export default function AppLayout() {
     );
   }
 
-  if (!admin && company && !company.business_type) {
+  if (!admin && !isMarketing && company && !company.business_type) {
     return (
       <div className="grid min-h-dvh place-items-center bg-slate-950 p-6 text-center text-white">
         <section>
@@ -479,6 +545,9 @@ export default function AppLayout() {
       </div>
     );
   }
+
+  const showMoreButton = links.length > 4;
+  const mobileBarLinks = showMoreButton ? links.slice(0, 4) : links;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -506,8 +575,6 @@ export default function AppLayout() {
           </aside>
         )}
 
-        {/* When the sidebar is collapsed on a content page, keep navigation in a
-            narrow desktop rail instead of reserving a full-width top bar. */}
         {!sidebar && !dashboard && (
           <aside
             aria-label="Collapsed sidebar"
@@ -561,7 +628,6 @@ export default function AppLayout() {
             sidebar || !dashboard ? "sm:rounded-r-[1.65rem]" : "sm:rounded-[1.65rem]"
           } print:block print:overflow-visible print:border-0`}
         >
-          {/* The full-width utility bar belongs to the dashboard only. */}
           {dashboard && (
             <header className="relative flex min-h-[calc(3.7rem+env(safe-area-inset-top))] flex-none items-center border-b border-slate-200 bg-gradient-to-r from-slate-50 via-blue-50 to-white px-3 pt-[env(safe-area-inset-top)] sm:px-5 print:hidden">
               {!sidebar && (
@@ -575,7 +641,7 @@ export default function AppLayout() {
                 </button>
               )}
               <div className="ml-auto flex items-center gap-1.5">
-                {manager && (
+                {isLeadership && (
                   <>
                     <button
                       type="button"
@@ -650,16 +716,16 @@ export default function AppLayout() {
 
           <nav
             aria-label="Mobile navigation"
-            className="grid shrink-0 grid-cols-5 gap-1 border-t border-slate-200 bg-white px-1.5 pt-1 pb-[max(.35rem,env(safe-area-inset-bottom))] sm:hidden print:hidden"
+            className="flex shrink-0 gap-1 border-t border-slate-200 bg-white px-1.5 pt-1 pb-[max(.35rem,env(safe-area-inset-bottom))] sm:hidden print:hidden"
           >
-            {links.slice(0, 4).map(({ to, icon: Icon, label, compact }) => (
+            {mobileBarLinks.map(({ to, icon: Icon, label, compact }) => (
               <NavLink
                 key={to}
                 to={to}
                 onClick={() => followLink(to)}
                 aria-label={label}
                 className={({ isActive }) =>
-                  `grid min-h-12 place-content-center justify-items-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold ${
+                  `grid min-h-12 min-w-0 flex-1 place-content-center justify-items-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold ${
                     isActive ? "bg-blue-50 text-blue-800" : "text-slate-600"
                   }`
                 }
@@ -668,16 +734,18 @@ export default function AppLayout() {
                 <span className="max-w-full truncate">{compact || label}</span>
               </NavLink>
             ))}
-            <button
-              type="button"
-              onClick={() => setMenu(true)}
-              aria-expanded={menu}
-              className="relative grid min-h-12 place-content-center justify-items-center gap-0.5 rounded-xl text-[10px] font-semibold text-slate-600"
-            >
-              <Menu size={18} />
-              More
-              {unreadNotifs > 0 && <span className="absolute right-3 top-1.5 size-2 rounded-full bg-rose-500" />}
-            </button>
+            {showMoreButton && (
+              <button
+                type="button"
+                onClick={() => setMenu(true)}
+                aria-expanded={menu}
+                className="relative grid min-h-12 min-w-0 flex-1 place-content-center justify-items-center gap-0.5 rounded-xl text-[10px] font-semibold text-slate-600"
+              >
+                <Menu size={18} />
+                More
+                {unreadNotifs > 0 && <span className="absolute right-3 top-1.5 size-2 rounded-full bg-rose-500" />}
+              </button>
+            )}
           </nav>
         </div>
 
@@ -909,6 +977,7 @@ export default function AppLayout() {
                             {companies.map((item) => (
                               <option key={item.id} value={item.id}>
                                 {item.name}
+                                {item.status === "on_hold" ? " (On Hold)" : ""}
                               </option>
                             ))}
                           </select>

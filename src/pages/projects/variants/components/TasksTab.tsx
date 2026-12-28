@@ -67,12 +67,10 @@ export default function TasksTab({
 
   const [actionBusyId, setActionBusyId] = useState<number | null>(null);
 
-  // Proof Submission Modal state
   const [proofTask, setProofTask] = useState<any>(null);
   const [proofLink, setProofLink] = useState("");
   const [proofNote, setProofNote] = useState("");
 
-  // Revision Request Modal state
   const [revisionTask, setRevisionTask] = useState<any>(null);
   const [revisionNote, setRevisionNote] = useState("");
 
@@ -111,7 +109,6 @@ export default function TasksTab({
 
   const updateSavedTask = async (task: any, patch: Record<string, any>) => {
     if (!task.id) {
-      // Unsaved draft task in memory
       setPendingTasks?.((prev: any[]) =>
         prev.map((t: any) => (t.tempId === task.tempId ? { ...t, ...patch } : t))
       );
@@ -147,7 +144,8 @@ export default function TasksTab({
     if (!proofLink.trim() && !proofNote.trim()) {
       return setCustomAlert?.({
         title: "Proof Required",
-        message: "Attach a Proof Link (Drive/Figma/URL) or a completion note before submitting for review.",
+        message:
+          "Attach a Proof Link (Drive/Figma/URL) or a completion note before submitting for review.",
         type: "error",
       });
     }
@@ -157,7 +155,6 @@ export default function TasksTab({
       is_completed: false,
       proof_link: proofLink.trim() || null,
       proof_note: proofNote.trim() || null,
-      revision_note: null,
     });
 
     setProofTask(null);
@@ -379,7 +376,7 @@ export default function TasksTab({
                 key={taskKey}
                 className={`flex flex-col gap-3 p-4 rounded-xl border transition-all ${
                   status === "approved"
-                    ? "bg-slate-50 border-slate-100"
+                    ? "bg-slate-50/70 border-slate-200/80"
                     : status === "pending_review"
                     ? "bg-amber-50/30 border-amber-200 shadow-sm"
                     : "bg-white border-slate-200 shadow-sm group hover:border-slate-300"
@@ -390,7 +387,7 @@ export default function TasksTab({
                     <div
                       className={`mt-0.5 h-6 w-6 rounded flex items-center justify-center shrink-0 ${
                         status === "approved"
-                          ? "bg-emerald-500 text-white"
+                          ? "bg-emerald-600 text-white"
                           : "bg-slate-100 border border-slate-300 text-slate-400"
                       }`}
                     >
@@ -402,7 +399,7 @@ export default function TasksTab({
                         <p
                           className={`text-sm font-semibold break-words ${
                             status === "approved"
-                              ? "text-slate-500 line-through"
+                              ? "text-slate-700"
                               : "text-slate-900"
                           }`}
                         >
@@ -417,7 +414,7 @@ export default function TasksTab({
 
                       <div className="flex flex-wrap items-center gap-2.5 mt-2">
                         {task.assignee_id && (
-                          <span className="text-xs font-bold text-blue-600 uppercase tracking-wider border border-blue-100 bg-blue-50 px-2 py-0.5 rounded">
+                          <span className="text-xs font-bold text-blue-700 uppercase tracking-wider border border-blue-100 bg-blue-50 px-2 py-0.5 rounded">
                             {getAvatar(task.assignee_id)?.name}
                           </span>
                         )}
@@ -436,14 +433,14 @@ export default function TasksTab({
                         {status === "approved" && task.reviewed_by && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
                             <ShieldCheck className="h-3.5 w-3.5" />
-                            Approved by {getAvatar(task.reviewed_by)?.name || "Lead"}
+                            Approved by{" "}
+                            {getAvatar(task.reviewed_by)?.name || "Lead"}
                           </span>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Workflow Action Buttons */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {status === "todo" && (isMyTask || isAdminView) && task.id && (
                       <button
@@ -534,7 +531,6 @@ export default function TasksTab({
                   </div>
                 </div>
 
-                {/* Proof Details */}
                 {(task.proof_link || task.proof_note) && (
                   <div className="ml-9 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
                     <p className="font-bold uppercase tracking-wider text-slate-500">
@@ -556,7 +552,6 @@ export default function TasksTab({
                   </div>
                 )}
 
-                {/* Revision Note */}
                 {task.revision_note && status === "in_progress" && (
                   <div className="ml-9 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-800">
                     <strong>Revision Requested:</strong> {task.revision_note}
@@ -568,7 +563,6 @@ export default function TasksTab({
         )}
       </div>
 
-      {/* Proof Submission Modal */}
       {proofTask && (
         <div className="fixed inset-0 z-[10030] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <form
@@ -637,7 +631,6 @@ export default function TasksTab({
         </div>
       )}
 
-      {/* Request Revision Modal */}
       {revisionTask && (
         <div className="fixed inset-0 z-[10030] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <form

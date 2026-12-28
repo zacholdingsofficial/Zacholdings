@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FolderKanban,
   Link2,
+  Lock,
   Mail,
   MessageCircle,
   Pencil,
@@ -24,7 +25,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useAuthStore } from "../../store/authStore";
+import { getSubtreeCompanyIds, useAuthStore } from "../../store/authStore";
 import { useDataStore } from "../../store/dataStore";
 import { supabase } from "../../supabase";
 
@@ -185,12 +186,17 @@ const getEmployeeCompanyLabel = (emp: any, companies: any[]): string => {
   return names.join(", ");
 };
 
-const employeeBelongsToCompany = (emp: any, compId: string | number | null): boolean => {
+const employeeBelongsToCompany = (
+  emp: any,
+  compId: string | number | null
+): boolean => {
   if (!compId) return true;
   return (
     Number(emp?.company_id) === Number(compId) ||
     (Array.isArray(emp?.company_roles) &&
-      emp.company_roles.some((cr: any) => Number(cr?.company_id) === Number(compId)))
+      emp.company_roles.some(
+        (cr: any) => Number(cr?.company_id) === Number(compId)
+      ))
   );
 };
 
@@ -232,13 +238,18 @@ function AssigneeSearchDropdown({
 
   const selectedEmployee = useMemo(() => {
     if (!value || value === "none") return null;
-    return sortedEmployees.find((e: any) => String(e.id) === String(value)) || null;
+    return (
+      sortedEmployees.find((e: any) => String(e.id) === String(value)) || null
+    );
   }, [sortedEmployees, value]);
 
   const displayText = useMemo(() => {
     if (!value) return allowAll ? "All Assignees" : "Unassigned";
     if (value === "none") return "Unassigned";
-    return selectedEmployee?.name || "All Assignees";
+    if (!selectedEmployee) return "All Assignees";
+    return selectedEmployee.is_active === false
+      ? `${selectedEmployee.name || "Unnamed"} (Inactive)`
+      : selectedEmployee.name || "Unnamed";
   }, [value, allowAll, selectedEmployee]);
 
   const matches = useMemo(() => {
@@ -314,7 +325,11 @@ function AssigneeSearchDropdown({
         <span className="flex min-w-0 items-center gap-2">
           <Search
             size={14}
-            className={hasSelection ? "shrink-0 text-[#1f2f7a]" : "shrink-0 text-slate-400"}
+            className={
+              hasSelection
+                ? "shrink-0 text-[#1f2f7a]"
+                : "shrink-0 text-slate-400"
+            }
             aria-hidden="true"
           />
           <span className="truncate">{displayText}</span>
@@ -347,7 +362,9 @@ function AssigneeSearchDropdown({
           role="listbox"
           aria-label={ariaLabel}
           className={`absolute top-[calc(100%+6px)] z-40 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 ${
-            fullWidthMenu ? "inset-x-0" : "left-0 right-0 lg:left-auto lg:right-0 lg:w-72"
+            fullWidthMenu
+              ? "inset-x-0"
+              : "left-0 right-0 lg:left-auto lg:right-0 lg:w-72"
           }`}
         >
           <div className="relative mb-1.5">
@@ -446,6 +463,7 @@ function AssigneeSearchDropdown({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">
                         {emp.name || "Unnamed"}
+                        {emp.is_active === false ? " (Inactive)" : ""}
                       </p>
                       {subtitle && (
                         <p className="truncate text-[11px] text-slate-500">
@@ -472,13 +490,50 @@ function AssigneeSearchDropdown({
 /* ================================================================== */
 
 export default function TaskManagerPage() {
-  const { user, role, companyId, activeWorkspace, employeeId } = useAuthStore() as any;
-  const { tasks, projects, employees, companies, fetchAllData } = useDataStore() as any;
+  const { user, role, companyId, activeWorkspace, employeeId } =
+    useAuthStore();
+  const { tasks, projects, employees, companies, fetchAllData } =
+    useDataStore();
 
-  const r = String(role || "").toLowerCase();
-  const isGlobalAdmin = r === "admin" && !activeWorkspace;
-  const canApprove = r === "admin" || r.includes("head");
-  const scopeCompanyId = activeWorkspace || (r === "admin" ? null : companyId);
+  const isAdmin = role === "admin";
+  const isHead = role === "head";
+  const isOpsManager = role === "ops_manager";
+  const isMarketing = role === "marketing_central";
+  const isStaff = role === "user";
+
+  const isGlobalAdmin = isAdmin && !activeWorkspace;
+  const canManageTasks = isAdmin || isHead || isOpsManager;
+  const canDeleteTasks = isAdmin || isHead; // Matches tasks_delete RLS strictly
+
+  const scopeRootId = isAdmin
+    ? activeWorkspace
+      ? Number(activeWorkspace)
+      : null
+    : isMarketing
+    ? null
+    : companyId != null
+    ? Number(companyId)
+    : null;
+
+  // Parent Company 'head' rolls down into child sub-brands;
+  // ops_manager and staff remain isolated to their assigned company.
+  const scopeCompanyIds = useMemo<number[]>(() => {
+    if (isGlobalAdmin) {
+      return (companies || []).map((c: any) => Number(c.id));
+    }
+    if (scopeRootId == null) return [];
+    return isHead ? getSubtreeCompanyIds(companies || [], scopeRootId) : [scopeRootId];
+  }, [isGlobalAdmin, companies, scopeRootId, isHead]);
+
+  const filterableCompanies = useMemo(() => {
+    if (isGlobalAdmin) return companies || [];
+    return (companies || []).filter((c: any) =>
+      scopeCompanyIds.includes(Number(c.id))
+    );
+  }, [isGlobalAdmin, companies, scopeCompanyIds]);
+
+  const canFilterByCompany =
+    isGlobalAdmin || (isHead && scopeCompanyIds.length > 1);
 
   const [bucket, setBucket] = useState<TaskBucket>("administration");
   const [companyFilter, setCompanyFilter] = useState<string>("");
@@ -495,13 +550,15 @@ export default function TaskManagerPage() {
   // Create / Edit Task Modal
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
-  const [initialTaskSnapshot, setInitialTaskSnapshot] = useState<string | null>(null);
+  const [initialTaskSnapshot, setInitialTaskSnapshot] = useState<string | null>(
+    null
+  );
   const [modalError, setModalError] = useState("");
   const [taskForm, setTaskForm] = useState<TaskFormState>({
     bucket: "administration",
     title: "",
     description: "",
-    company_id: scopeCompanyId ? String(scopeCompanyId) : "",
+    company_id: scopeRootId ? String(scopeRootId) : "",
     project_id: "",
     assignee_id: "",
     deadline: "",
@@ -512,7 +569,9 @@ export default function TaskManagerPage() {
   const [proofTask, setProofTask] = useState<any>(null);
   const [proofLink, setProofLink] = useState("");
   const [proofNote, setProofNote] = useState("");
-  const [initialProofSnapshot, setInitialProofSnapshot] = useState<string | null>(null);
+  const [initialProofSnapshot, setInitialProofSnapshot] = useState<
+    string | null
+  >(null);
   const [proofError, setProofError] = useState("");
 
   // Revision Request Modal (Approver -> in_progress)
@@ -581,47 +640,66 @@ export default function TaskManagerPage() {
   const getProject = (id: number | null | undefined) =>
     (projects || []).find((p: any) => Number(p.id) === Number(id));
 
-  const teamForCompany = (compId?: string | number | null) => {
-    if (!compId) return employees || [];
-    return (employees || []).filter((e: any) => employeeBelongsToCompany(e, compId));
-  };
-
-  const activeCompanyFilter = scopeCompanyId || (companyFilter ? Number(companyFilter) : null);
-
-  const handleCompanyFilterChange = (nextCompanyId: string) => {
-    setCompanyFilter(nextCompanyId);
-    if (assigneeFilter && assigneeFilter !== "none" && nextCompanyId) {
-      const stillInCompany = teamForCompany(nextCompanyId).some(
-        (e: any) => String(e.id) === String(assigneeFilter)
-      );
-      if (!stillInCompany) setAssigneeFilter("");
+  const getAncestorCompanyIds = (compId: number): number[] => {
+    const ids = new Set<number>([compId]);
+    let cursor: number | null = compId;
+    while (cursor != null && ids.size < 20) {
+      const comp = (companies || []).find((c: any) => Number(c.id) === cursor);
+      const parentId =
+        comp?.parent_company_id != null ? Number(comp.parent_company_id) : null;
+      if (parentId == null || ids.has(parentId)) break;
+      ids.add(parentId);
+      cursor = parentId;
     }
+    return Array.from(ids);
   };
 
   const today = todayISO();
   const tomorrow = tomorrowISO();
 
   const scopedTasks = useMemo(() => {
+    if (isMarketing) return [];
     return (tasks || []).filter((t: any) => {
       const proj = t.project_id ? getProject(t.project_id) : null;
       const taskCompId = t.company_id || proj?.company_id || null;
 
-      if (scopeCompanyId) {
-        if (taskCompId && Number(taskCompId) !== Number(scopeCompanyId)) {
+      if (!canManageTasks) {
+        if (Number(t.assignee_id) !== Number(employeeId)) return false;
+        if (
+          taskCompId != null &&
+          scopeCompanyIds.length > 0 &&
+          !scopeCompanyIds.includes(Number(taskCompId))
+        ) {
           return false;
         }
-      } else if (companyFilter) {
-        if (Number(taskCompId) !== Number(companyFilter)) {
+        return true;
+      }
+
+      if (!isGlobalAdmin) {
+        if (
+          taskCompId != null &&
+          !scopeCompanyIds.includes(Number(taskCompId))
+        ) {
           return false;
         }
       }
 
-      if (!canApprove && Number(t.assignee_id) !== Number(employeeId)) {
+      if (companyFilter && Number(taskCompId) !== Number(companyFilter)) {
         return false;
       }
+
       return true;
     });
-  }, [tasks, projects, scopeCompanyId, companyFilter, canApprove, employeeId]);
+  }, [
+    isMarketing,
+    tasks,
+    projects,
+    canManageTasks,
+    employeeId,
+    isGlobalAdmin,
+    scopeCompanyIds,
+    companyFilter,
+  ]);
 
   const bucketTasks = useMemo(
     () => scopedTasks.filter((t: any) => resolveBucket(t) === bucket),
@@ -630,16 +708,19 @@ export default function TaskManagerPage() {
 
   const counts = useMemo(() => {
     const adminOpen = scopedTasks.filter(
-      (t: any) => resolveBucket(t) === "administration" && resolveStatus(t) !== "approved"
+      (t: any) =>
+        resolveBucket(t) === "administration" && resolveStatus(t) !== "approved"
     ).length;
     const opsOpen = scopedTasks.filter(
-      (t: any) => resolveBucket(t) === "operations" && resolveStatus(t) !== "approved"
+      (t: any) =>
+        resolveBucket(t) === "operations" && resolveStatus(t) !== "approved"
     ).length;
     const pendingReview = bucketTasks.filter(
       (t: any) => resolveStatus(t) === "pending_review"
     ).length;
     const overdue = bucketTasks.filter(
-      (t: any) => resolveStatus(t) !== "approved" && t.deadline && t.deadline < today
+      (t: any) =>
+        resolveStatus(t) !== "approved" && t.deadline && t.deadline < today
     ).length;
     const recurring = bucketTasks.filter(
       (t: any) => t.recurrence_rule && t.recurrence_rule !== "none"
@@ -656,17 +737,24 @@ export default function TaskManagerPage() {
       .filter((t: any) => {
         const st = resolveStatus(t);
         if (statusFilter && st !== statusFilter) return false;
-        if (assigneeFilter && String(t.assignee_id || "none") !== assigneeFilter) {
+        if (
+          assigneeFilter &&
+          String(t.assignee_id || "none") !== assigneeFilter
+        ) {
           return false;
         }
-        if (overdueOnly && (st === "approved" || !t.deadline || t.deadline >= today)) {
+        if (
+          overdueOnly &&
+          (st === "approved" || !t.deadline || t.deadline >= today)
+        ) {
           return false;
         }
         if (!q) return true;
         const projName = getProject(t.project_id)?.name || "";
         const empName = getEmployee(t.assignee_id)?.name || "";
         const compName =
-          getCompany(t.company_id || getProject(t.project_id)?.company_id)?.name || "";
+          getCompany(t.company_id || getProject(t.project_id)?.company_id)
+            ?.name || "";
         return [t.title, t.description, projName, empName, compName].some((v) =>
           (v || "").toLowerCase().includes(q)
         );
@@ -680,21 +768,119 @@ export default function TaskManagerPage() {
         };
         const rDiff = rank[resolveStatus(a)] - rank[resolveStatus(b)];
         if (rDiff !== 0) return rDiff;
-        const dA = a.deadline ? new Date(`${a.deadline}T00:00:00`).getTime() : Infinity;
-        const dB = b.deadline ? new Date(`${b.deadline}T00:00:00`).getTime() : Infinity;
+        const dA = a.deadline
+          ? new Date(`${a.deadline}T00:00:00`).getTime()
+          : Infinity;
+        const dB = b.deadline
+          ? new Date(`${b.deadline}T00:00:00`).getTime()
+          : Infinity;
         return dA - dB;
       });
-  }, [bucketTasks, statusFilter, assigneeFilter, overdueOnly, search, projects, employees, companies, today]);
+  }, [
+    bucketTasks,
+    statusFilter,
+    assigneeFilter,
+    overdueOnly,
+    search,
+    projects,
+    employees,
+    companies,
+    today,
+  ]);
 
-  const filterEmployeesList = useMemo(
-    () => teamForCompany(activeCompanyFilter),
-    [employees, activeCompanyFilter]
+  const filterEmployeesList = useMemo(() => {
+    if (companyFilter) {
+      return (employees || []).filter((e: any) =>
+        employeeBelongsToCompany(e, companyFilter)
+      );
+    }
+    if (isGlobalAdmin) return employees || [];
+    return (employees || []).filter((e: any) =>
+      scopeCompanyIds.some((cid) => employeeBelongsToCompany(e, cid))
+    );
+  }, [companyFilter, isGlobalAdmin, employees, scopeCompanyIds]);
+
+  const modalCompanyOptions = useMemo(() => {
+    const base = isAdmin
+      ? companies || []
+      : (companies || []).filter(
+          (c: any) =>
+            scopeCompanyIds.includes(Number(c.id)) && c.status === "active"
+        );
+    if (
+      taskForm.company_id &&
+      !base.some((c: any) => String(c.id) === String(taskForm.company_id))
+    ) {
+      const existing = (companies || []).find(
+        (c: any) => String(c.id) === String(taskForm.company_id)
+      );
+      if (existing) return [...base, existing];
+    }
+    return base;
+  }, [isAdmin, companies, scopeCompanyIds, taskForm.company_id]);
+
+  // Modal assignee list: active staff only (keep current assignee visible when editing)
+  const modalEmployeesList = useMemo(() => {
+    const scoped = taskForm.company_id
+      ? (employees || []).filter((e: any) =>
+          employeeBelongsToCompany(e, taskForm.company_id)
+        )
+      : isGlobalAdmin
+      ? employees || []
+      : (employees || []).filter((e: any) =>
+          scopeCompanyIds.some((cid) => employeeBelongsToCompany(e, cid))
+        );
+    return scoped.filter(
+      (e: any) =>
+        e.is_active !== false ||
+        (taskForm.assignee_id &&
+          String(e.id) === String(taskForm.assignee_id))
+    );
+  }, [
+    taskForm.company_id,
+    taskForm.assignee_id,
+    employees,
+    isGlobalAdmin,
+    scopeCompanyIds,
+  ]);
+
+  const availableProjects = useMemo(
+    () =>
+      (projects || []).filter((p: any) => {
+        if (
+          taskForm.company_id &&
+          Number(p.company_id) !== Number(taskForm.company_id)
+        ) {
+          return false;
+        }
+        if (
+          p.is_archived &&
+          (!taskForm.project_id ||
+            String(p.id) !== String(taskForm.project_id))
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [projects, taskForm.company_id, taskForm.project_id]
   );
 
+  const handleCompanyFilterChange = (nextCompanyId: string) => {
+    setCompanyFilter(nextCompanyId);
+    if (assigneeFilter && assigneeFilter !== "none" && nextCompanyId) {
+      const stillInCompany = (employees || []).some(
+        (e: any) =>
+          String(e.id) === String(assigneeFilter) &&
+          employeeBelongsToCompany(e, nextCompanyId)
+      );
+      if (!stillInCompany) setAssigneeFilter("");
+    }
+  };
+
   const activeFilterCount =
-    Number(Boolean(isGlobalAdmin && companyFilter)) +
+    Number(Boolean(canFilterByCompany && companyFilter)) +
     Number(Boolean(statusFilter)) +
-    Number(Boolean(assigneeFilter)) +
+    Number(Boolean(canManageTasks && assigneeFilter)) +
     Number(overdueOnly);
   const hasFilters = Boolean(activeFilterCount || search.trim());
 
@@ -731,30 +917,53 @@ export default function TaskManagerPage() {
     compId: number | null | undefined
   ) => {
     if (task.created_by && Number(task.created_by) !== Number(employeeId)) {
-      await notifyEmployee(
-        Number(task.created_by),
-        compId,
-        "task_review",
-        "Task Pending Review",
-        `"${task.title}" was submitted for review.`,
-        task.id
-      );
-      return;
+      const creator = getEmployee(task.created_by);
+      if (!creator || creator.is_active !== false) {
+        await notifyEmployee(
+          Number(task.created_by),
+          compId,
+          "task_review",
+          "Task Pending Review",
+          `"${task.title}" was submitted for review.`,
+          task.id
+        );
+        return;
+      }
     }
     if (!compId) return;
-    const reviewers = teamForCompany(compId).filter(
-      (e: any) =>
-        Number(e.id) !== Number(employeeId) &&
-        (e.access_level === "head" ||
-          e.company_roles?.some(
-            (cr: any) => Number(cr.company_id) === Number(compId) && cr.access_level === "head"
-          ))
-    );
+    const compNum = Number(compId);
+    const ancestorIds = getAncestorCompanyIds(compNum);
+
+    const reviewers = (employees || []).filter((e: any) => {
+      if (e.is_active === false || Number(e.id) === Number(employeeId)) {
+        return false;
+      }
+      const directOpsOrHead =
+        (Number(e.company_id) === compNum &&
+          (e.access_level === "head" || e.access_level === "ops_manager")) ||
+        e.company_roles?.some(
+          (cr: any) =>
+            Number(cr.company_id) === compNum &&
+            (cr.access_level === "head" || cr.access_level === "ops_manager")
+        );
+      if (directOpsOrHead) return true;
+
+      const parentHead =
+        (ancestorIds.includes(Number(e.company_id)) &&
+          e.access_level === "head") ||
+        e.company_roles?.some(
+          (cr: any) =>
+            ancestorIds.includes(Number(cr.company_id)) &&
+            cr.access_level === "head"
+        );
+      return Boolean(parentHead);
+    });
+
     if (reviewers.length > 0) {
       await supabase.from("notifications").insert(
         reviewers.map((rev: any) => ({
           employee_id: Number(rev.id),
-          company_id: Number(compId),
+          company_id: compNum,
           type: "task_review",
           title: "Task Pending Review",
           message: `"${task.title}" was submitted for review.`,
@@ -766,11 +975,23 @@ export default function TaskManagerPage() {
   };
 
   const openCreateModal = () => {
+    if (!canManageTasks) return;
     setEditingTaskId(null);
     setModalError("");
-    const preselectedCompany = scopeCompanyId
-      ? String(scopeCompanyId)
-      : companyFilter || (companies[0]?.id ? String(companies[0].id) : "");
+    const preselectedCompany =
+      companyFilter &&
+      modalCompanyOptions.some(
+        (c: any) => String(c.id) === String(companyFilter)
+      )
+        ? companyFilter
+        : scopeRootId &&
+          modalCompanyOptions.some(
+            (c: any) => Number(c.id) === Number(scopeRootId)
+          )
+        ? String(scopeRootId)
+        : modalCompanyOptions[0]?.id
+        ? String(modalCompanyOptions[0].id)
+        : "";
 
     const draft: TaskFormState = {
       bucket,
@@ -778,7 +999,7 @@ export default function TaskManagerPage() {
       description: "",
       company_id: preselectedCompany,
       project_id: "",
-      assignee_id: canApprove ? "" : String(employeeId || ""),
+      assignee_id: "",
       deadline: "",
       recurrence_rule: "none",
     };
@@ -789,6 +1010,7 @@ export default function TaskManagerPage() {
   };
 
   const openEditModal = (task: any) => {
+    if (!canManageTasks) return;
     const taskBucket = resolveBucket(task);
     const proj = task.project_id ? getProject(task.project_id) : null;
     setEditingTaskId(task.id);
@@ -798,7 +1020,9 @@ export default function TaskManagerPage() {
       bucket: taskBucket,
       title: task.title || "",
       description: task.description || "",
-      company_id: String(task.company_id || proj?.company_id || scopeCompanyId || ""),
+      company_id: String(
+        task.company_id || proj?.company_id || scopeRootId || ""
+      ),
       project_id: task.project_id ? String(task.project_id) : "",
       assignee_id: task.assignee_id ? String(task.assignee_id) : "",
       deadline: task.deadline || "",
@@ -822,7 +1046,7 @@ export default function TaskManagerPage() {
 
   const handleSaveTask = async (e: FormEvent) => {
     e.preventDefault();
-    if (!hasTaskChanges || busy) return;
+    if (!canManageTasks || !hasTaskChanges || busy) return;
     setModalError("");
 
     if (!taskForm.title.trim()) {
@@ -832,19 +1056,26 @@ export default function TaskManagerPage() {
       return setModalError("Operations tasks must be linked to a project.");
     }
 
+    const selectedProj = taskForm.project_id
+      ? getProject(Number(taskForm.project_id))
+      : null;
+    const finalCompanyId =
+      selectedProj?.company_id ||
+      (taskForm.company_id
+        ? Number(taskForm.company_id)
+        : scopeRootId != null
+        ? Number(scopeRootId)
+        : null);
+
+    if (
+      !isAdmin &&
+      (finalCompanyId == null || !scopeCompanyIds.includes(Number(finalCompanyId)))
+    ) {
+      return setModalError("Select an authorized company for this task.");
+    }
+
     setBusy(true);
     try {
-      const selectedProj = taskForm.project_id
-        ? getProject(Number(taskForm.project_id))
-        : null;
-      const finalCompanyId =
-        selectedProj?.company_id ||
-        (taskForm.company_id
-          ? Number(taskForm.company_id)
-          : scopeCompanyId
-          ? Number(scopeCompanyId)
-          : null);
-
       const recurrence: RecurrenceRule =
         taskForm.bucket === "administration" ? taskForm.recurrence_rule : "none";
       const nextRecDate = computeNextRecurrence(
@@ -882,7 +1113,9 @@ export default function TaskManagerPage() {
             finalCompanyId,
             "task_assigned",
             "Task Assigned",
-            `"${payload.title}"${payload.deadline ? ` · Due ${formatDate(payload.deadline)}` : ""}`,
+            `"${payload.title}"${
+              payload.deadline ? ` · Due ${formatDate(payload.deadline)}` : ""
+            }`,
             editingTaskId
           );
         }
@@ -905,8 +1138,14 @@ export default function TaskManagerPage() {
             payload.assignee_id,
             finalCompanyId,
             "task_assigned",
-            `New ${payload.bucket === "administration" ? "Administration" : "Operations"} Task`,
-            `"${payload.title}"${payload.deadline ? ` · Due ${formatDate(payload.deadline)}` : ""}`,
+            `New ${
+              payload.bucket === "administration"
+                ? "Administration"
+                : "Operations"
+            } Task`,
+            `"${payload.title}"${
+              payload.deadline ? ` · Due ${formatDate(payload.deadline)}` : ""
+            }`,
             data.id
           );
         }
@@ -948,16 +1187,22 @@ export default function TaskManagerPage() {
     const rawLink = proofLink.trim();
     const note = proofNote.trim();
     if (!rawLink && !note) {
-      return setProofError("Add a proof link or a completion note before submitting.");
+      return setProofError(
+        "Add a proof link or a completion note before submitting."
+      );
     }
 
     const normalizedLink = rawLink ? normalizeProofUrl(rawLink) : "";
     if (rawLink && !normalizedLink) {
-      return setProofError("Enter a valid web URL (starting with https:// or a domain name).");
+      return setProofError(
+        "Enter a valid web URL (starting with https:// or a domain name)."
+      );
     }
 
     setBusy(true);
     try {
+      // Do NOT include revision_note here: guard_project_task blocks staff from modifying it.
+      // Reviewers clear revision_note automatically upon approval.
       const { error } = await supabase
         .from("project_tasks")
         .update({
@@ -965,13 +1210,15 @@ export default function TaskManagerPage() {
           is_completed: false,
           proof_link: normalizedLink || null,
           proof_note: note || null,
-          revision_note: null,
         })
         .eq("id", proofTask.id);
       if (error) throw error;
 
       const proj = proofTask.project_id ? getProject(proofTask.project_id) : null;
-      await notifyReviewers(proofTask, proofTask.company_id || proj?.company_id || null);
+      await notifyReviewers(
+        proofTask,
+        proofTask.company_id || proj?.company_id || null
+      );
 
       closeProofModal();
       await fetchAllData();
@@ -984,7 +1231,7 @@ export default function TaskManagerPage() {
   };
 
   const handleApproveTask = async (task: any) => {
-    if (!canApprove) return;
+    if (!canManageTasks) return;
     setBusy(true);
     setErrorBanner("");
     try {
@@ -1020,7 +1267,7 @@ export default function TaskManagerPage() {
 
   const handleRequestRevision = async (e: FormEvent) => {
     e.preventDefault();
-    if (!revisionTask || !canApprove || !hasRevisionChanges || busy) return;
+    if (!revisionTask || !canManageTasks || !hasRevisionChanges || busy) return;
     setRevisionError("");
 
     setBusy(true);
@@ -1057,7 +1304,7 @@ export default function TaskManagerPage() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || !canApprove) return;
+    if (!deleteTarget || !canDeleteTasks) return;
     setBusy(true);
     setErrorBanner("");
     try {
@@ -1079,14 +1326,37 @@ export default function TaskManagerPage() {
 
   if (!user) return null;
 
-  const labelCls = "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
+  if (isMarketing) {
+    return (
+      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">
+          Task Manager Restricted
+        </h2>
+        <p className="mt-2 text-sm text-slate-500">
+          Central Marketing accounts have access to Leads & Ad ROI only. Contact
+          a Global Admin if you need operational task access.
+        </p>
+      </div>
+    );
+  }
+
+  const labelCls =
+    "grid content-start gap-1.5 text-xs font-semibold text-slate-600";
+  const activeCompanyFilter = companyFilter
+    ? Number(companyFilter)
+    : !isGlobalAdmin
+    ? scopeRootId
+    : null;
   const scopeLabel = activeCompanyFilter
     ? (getCompany(activeCompanyFilter)?.name || "WORKSPACE").toUpperCase()
+    : isStaff
+    ? "MY TASKS"
     : "TASK MANAGEMENT";
-  const availableProjects = (projects || []).filter(
-    (p: any) =>
-      !taskForm.company_id || Number(p.company_id) === Number(taskForm.company_id)
-  );
+  const showCompanyBadge =
+    (isGlobalAdmin || scopeCompanyIds.length > 1) && !companyFilter;
 
   return (
     <section className="mx-auto w-full max-w-[1400px] space-y-6 pb-8 text-[#0f172a]">
@@ -1106,18 +1376,20 @@ export default function TaskManagerPage() {
             {scopeLabel}
           </span>
           <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-[#0f172a] sm:text-[38px] sm:leading-none">
-            Tasks.
+            {isStaff ? "My Tasks." : "Tasks."}
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className={`${btnPrimary} w-full sm:w-auto`}
-        >
-          <Plus size={16} />
-          New {bucket === "administration" ? "Admin" : "Operations"} Task
-        </button>
+        {canManageTasks && (
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className={`${btnPrimary} w-full sm:w-auto`}
+          >
+            <Plus size={16} />
+            New {bucket === "administration" ? "Admin" : "Operations"} Task
+          </button>
+        )}
       </header>
 
       <div className="flex flex-col gap-3 border-b border-slate-200 pb-0 sm:flex-row sm:items-end sm:justify-between">
@@ -1146,13 +1418,17 @@ export default function TaskManagerPage() {
                   setOverdueOnly(false);
                 }}
                 className={`relative inline-flex items-center gap-2 whitespace-nowrap pb-3.5 text-sm font-bold transition ${
-                  active ? "text-[#142352]" : "text-slate-500 hover:text-slate-800"
+                  active
+                    ? "text-[#142352]"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <span>{item.label}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                    active ? "bg-[#eff5ff] text-[#1d4ed8]" : "bg-slate-100 text-slate-500"
+                    active
+                      ? "bg-[#eff5ff] text-[#1d4ed8]"
+                      : "bg-slate-100 text-slate-500"
                   }`}
                 >
                   {item.count}
@@ -1185,7 +1461,8 @@ export default function TaskManagerPage() {
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >
-            Pending Review <strong className="tabular-nums">{counts.pendingReview}</strong>
+            Pending Review{" "}
+            <strong className="tabular-nums">{counts.pendingReview}</strong>
           </button>
 
           <button
@@ -1243,17 +1520,20 @@ export default function TaskManagerPage() {
           </button>
 
           <div className="hidden items-center gap-2 lg:flex">
-            {isGlobalAdmin && (
+            {canFilterByCompany && (
               <select
                 aria-label="Filter by company"
                 className={`${selectPillCls} max-w-[190px]`}
                 value={companyFilter}
                 onChange={(e) => handleCompanyFilterChange(e.target.value)}
               >
-                <option value="">All Companies</option>
-                {(companies || []).map((c: any) => (
+                <option value="">
+                  {isGlobalAdmin ? "All Companies" : "All Divisions"}
+                </option>
+                {filterableCompanies.map((c: any) => (
                   <option key={c.id} value={String(c.id)}>
                     {c.name}
+                    {c.status === "on_hold" ? " (On Hold)" : ""}
                   </option>
                 ))}
               </select>
@@ -1272,7 +1552,7 @@ export default function TaskManagerPage() {
               <option value="approved">Approved</option>
             </select>
 
-            {canApprove && (
+            {canManageTasks && (
               <div className="w-[188px] shrink-0">
                 <AssigneeSearchDropdown
                   employees={filterEmployeesList}
@@ -1302,17 +1582,20 @@ export default function TaskManagerPage() {
 
         {showFiltersMobile && (
           <div className="mt-2 grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-2 lg:hidden">
-            {isGlobalAdmin && (
+            {canFilterByCompany && (
               <select
                 aria-label="Filter by company"
                 className={selectPillCls}
                 value={companyFilter}
                 onChange={(e) => handleCompanyFilterChange(e.target.value)}
               >
-                <option value="">All Companies</option>
-                {(companies || []).map((c: any) => (
+                <option value="">
+                  {isGlobalAdmin ? "All Companies" : "All Divisions"}
+                </option>
+                {filterableCompanies.map((c: any) => (
                   <option key={c.id} value={String(c.id)}>
                     {c.name}
+                    {c.status === "on_hold" ? " (On Hold)" : ""}
                   </option>
                 ))}
               </select>
@@ -1331,8 +1614,8 @@ export default function TaskManagerPage() {
               <option value="approved">Approved</option>
             </select>
 
-            {canApprove && (
-              <div className={isGlobalAdmin ? "sm:col-span-2" : ""}>
+            {canManageTasks && (
+              <div className={canFilterByCompany ? "sm:col-span-2" : ""}>
                 <AssigneeSearchDropdown
                   employees={filterEmployeesList}
                   companies={companies || []}
@@ -1381,25 +1664,38 @@ export default function TaskManagerPage() {
       {filteredTasks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
           <p className="text-base font-bold text-[#0f172a]">
-            {bucketTasks.length ? "No tasks match these filters" : `No ${bucket} tasks yet`}
+            {bucketTasks.length
+              ? "No tasks match these filters"
+              : `No ${bucket} tasks yet`}
           </p>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500">
             {bucketTasks.length
               ? "Try clearing your search or selecting another company, status, or assignee."
+              : isStaff
+              ? "Tasks assigned to you will appear here."
               : bucket === "administration"
               ? "Track registrations, legal documentation, renewals, payroll, and audits here."
               : "Link major project deliverables to keep milestones on schedule."}
           </p>
           <div className="mt-5 flex justify-center gap-2">
             {hasFilters ? (
-              <button type="button" className={btnSecondary} onClick={resetFilters}>
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={resetFilters}
+              >
                 Clear Filters
               </button>
-            ) : (
-              <button type="button" className={btnPrimary} onClick={openCreateModal}>
-                <Plus size={16} /> New {bucket === "administration" ? "Admin" : "Operations"} Task
+            ) : canManageTasks ? (
+              <button
+                type="button"
+                className={btnPrimary}
+                onClick={openCreateModal}
+              >
+                <Plus size={16} /> New{" "}
+                {bucket === "administration" ? "Admin" : "Operations"} Task
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       ) : (
@@ -1412,17 +1708,25 @@ export default function TaskManagerPage() {
             const proj = getProject(task.project_id);
             const comp = getCompany(task.company_id || proj?.company_id);
             const isOverdue =
-              status !== "approved" && Boolean(task.deadline) && task.deadline < today;
+              status !== "approved" &&
+              Boolean(task.deadline) &&
+              task.deadline < today;
             const isDueToday =
-              status !== "approved" && Boolean(task.deadline) && task.deadline === today;
+              status !== "approved" &&
+              Boolean(task.deadline) &&
+              task.deadline === today;
             const isDueTomorrow =
-              status !== "approved" && Boolean(task.deadline) && task.deadline === tomorrow;
+              status !== "approved" &&
+              Boolean(task.deadline) &&
+              task.deadline === tomorrow;
             const isMyTask = Number(task.assignee_id) === Number(employeeId);
             const proofHref = normalizeProofUrl(task.proof_link);
 
             const waNum = cleanPhoneForWA(assignee?.phone);
             const waText = encodeURIComponent(
-              `Hello ${assignee?.name || ""}, reminder regarding task "${task.title}"${
+              `Hello ${assignee?.name || ""}, reminder regarding task "${
+                task.title
+              }"${
                 task.deadline ? ` (Due: ${formatDate(task.deadline)})` : ""
               }. Please update the status.`
             );
@@ -1451,24 +1755,32 @@ export default function TaskManagerPage() {
                         {meta.label}
                       </span>
 
-                      {task.recurrence_rule && task.recurrence_rule !== "none" && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#f8fafc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                          <Repeat size={11} aria-hidden="true" />
-                          {RECURRENCE_LABELS[task.recurrence_rule as RecurrenceRule]}
-                          {task.next_recurrence_date
-                            ? ` · Next ${formatDate(task.next_recurrence_date)}`
-                            : ""}
-                        </span>
-                      )}
+                      {task.recurrence_rule &&
+                        task.recurrence_rule !== "none" && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#f8fafc] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                            <Repeat size={11} aria-hidden="true" />
+                            {
+                              RECURRENCE_LABELS[
+                                task.recurrence_rule as RecurrenceRule
+                              ]
+                            }
+                            {task.next_recurrence_date
+                              ? ` · Next ${formatDate(
+                                  task.next_recurrence_date
+                                )}`
+                              : ""}
+                          </span>
+                        )}
 
                       {proj && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
                           <FolderKanban size={11} aria-hidden="true" />
                           {proj.name}
+                          {proj.is_archived ? " (Archived)" : ""}
                         </span>
                       )}
 
-                      {isGlobalAdmin && !companyFilter && comp && (
+                      {showCompanyBadge && comp && (
                         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                           {comp.name}
                         </span>
@@ -1494,9 +1806,14 @@ export default function TaskManagerPage() {
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-slate-500">
                       <span className="inline-flex items-center gap-1.5">
-                        <User size={13} className="text-slate-400" aria-hidden="true" />
+                        <User
+                          size={13}
+                          className="text-slate-400"
+                          aria-hidden="true"
+                        />
                         <span className="font-semibold text-slate-700">
                           {assignee?.name || "Unassigned"}
+                          {assignee?.is_active === false ? " (Inactive)" : ""}
                         </span>
                       </span>
 
@@ -1515,7 +1832,11 @@ export default function TaskManagerPage() {
                           ) : isDueToday || isDueTomorrow ? (
                             <Clock size={13} aria-hidden="true" />
                           ) : (
-                            <Calendar size={13} className="text-slate-400" aria-hidden="true" />
+                            <Calendar
+                              size={13}
+                              className="text-slate-400"
+                              aria-hidden="true"
+                            />
                           )}
                           {isOverdue
                             ? `Overdue · ${formatDate(task.deadline)}`
@@ -1567,7 +1888,7 @@ export default function TaskManagerPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 lg:shrink-0 lg:border-t-0 lg:pt-0">
-                    {status === "todo" && (isMyTask || canApprove) && (
+                    {status === "todo" && (isMyTask || canManageTasks) && (
                       <button
                         type="button"
                         disabled={busy}
@@ -1579,7 +1900,7 @@ export default function TaskManagerPage() {
                     )}
 
                     {(status === "todo" || status === "in_progress") &&
-                      (isMyTask || canApprove) && (
+                      (isMyTask || canManageTasks) && (
                         <button
                           type="button"
                           disabled={busy}
@@ -1590,7 +1911,7 @@ export default function TaskManagerPage() {
                         </button>
                       )}
 
-                    {status === "pending_review" && canApprove && (
+                    {status === "pending_review" && canManageTasks && (
                       <>
                         <button
                           type="button"
@@ -1615,7 +1936,7 @@ export default function TaskManagerPage() {
                       </>
                     )}
 
-                    {canApprove && (
+                    {canManageTasks && (
                       <div className="ml-auto flex items-center gap-1.5 lg:ml-1">
                         {status !== "approved" && assignee && waNum && (
                           <a
@@ -1651,16 +1972,18 @@ export default function TaskManagerPage() {
                         >
                           <Pencil size={14} />
                         </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setDeleteTarget(task)}
-                          aria-label={`Delete ${task.title}`}
-                          title="Delete task"
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {canDeleteTasks && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setDeleteTarget(task)}
+                            aria-label={`Delete ${task.title}`}
+                            title="Delete task"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-300"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1671,7 +1994,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
-      {showTaskModal && (
+      {showTaskModal && canManageTasks && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1739,7 +2062,10 @@ export default function TaskManagerPage() {
                 Company
                 <select
                   className={inputCls}
-                  disabled={!isGlobalAdmin && Boolean(scopeCompanyId)}
+                  disabled={
+                    (isAdmin && Boolean(activeWorkspace)) ||
+                    (!isAdmin && modalCompanyOptions.length <= 1)
+                  }
                   value={taskForm.company_id}
                   onChange={(e) =>
                     setTaskForm({
@@ -1751,9 +2077,10 @@ export default function TaskManagerPage() {
                   }
                 >
                   <option value="">Select company</option>
-                  {(companies || []).map((c: any) => (
+                  {modalCompanyOptions.map((c: any) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
+                      {c.status === "on_hold" ? " (On Hold)" : ""}
                     </option>
                   ))}
                 </select>
@@ -1774,6 +2101,7 @@ export default function TaskManagerPage() {
                     {availableProjects.map((p: any) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
+                        {p.is_archived ? " (Archived)" : ""}
                       </option>
                     ))}
                   </select>
@@ -1800,7 +2128,7 @@ export default function TaskManagerPage() {
               <div className={labelCls}>
                 <span>Assignee</span>
                 <AssigneeSearchDropdown
-                  employees={teamForCompany(taskForm.company_id)}
+                  employees={modalEmployeesList}
                   companies={companies || []}
                   value={taskForm.assignee_id}
                   onChange={(val) =>
@@ -1912,8 +2240,12 @@ export default function TaskManagerPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#0f172a]">Submit Proof</h3>
-                <p className="mt-0.5 text-xs text-slate-500">{proofTask.title}</p>
+                <h3 className="text-lg font-bold text-[#0f172a]">
+                  Submit Proof
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {proofTask.title}
+                </p>
               </div>
               <button
                 type="button"
@@ -1981,7 +2313,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
-      {revisionTask && (
+      {revisionTask && canManageTasks && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1996,7 +2328,9 @@ export default function TaskManagerPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#0f172a]">Request Revision</h3>
+                <h3 className="text-lg font-bold text-[#0f172a]">
+                  Request Revision
+                </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Returns "{revisionTask.title}" to In Progress.
                 </p>
@@ -2054,7 +2388,7 @@ export default function TaskManagerPage() {
         </div>
       )}
 
-      {deleteTarget && (
+      {deleteTarget && canDeleteTasks && (
         <div
           role="dialog"
           aria-modal="true"
@@ -2069,7 +2403,9 @@ export default function TaskManagerPage() {
             <div>
               <h3 className="text-lg font-bold text-[#0f172a]">Delete Task</h3>
               <p className="mt-1 text-sm text-slate-600">
-                Permanently remove <strong className="text-[#0f172a]">{deleteTarget.title}</strong>? This action cannot be undone.
+                Permanently remove{" "}
+                <strong className="text-[#0f172a]">{deleteTarget.title}</strong>
+                ? This action cannot be undone.
               </p>
             </div>
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">

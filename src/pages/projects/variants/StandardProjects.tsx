@@ -1,9 +1,40 @@
-import { useState, useRef, useLayoutEffect, useEffect } from "react";
+import { useState, useRef, useLayoutEffect, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Plus, Search, FolderKanban, CheckCircle2, AlertCircle, X, Check, User, Trash2, Clock, Download, Loader2, ChevronDown, ExternalLink, UploadCloud, Calendar, Info, Layers, FileText, Edit2, ThumbsUp, ThumbsDown, Eye, MessageCircle, CornerDownRight, BookOpen, ListTodo, MessageSquare, LayoutGrid, List, MoreVertical, ChevronLeft, ChevronRight, Receipt, Settings, Users, Activity, CreditCard, Globe, Code, FileVideo, Briefcase, Zap, PieChart } from "lucide-react";
-import { useAuthStore } from "../../../store/authStore";
+import {
+  Plus,
+  Search,
+  FolderKanban,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Check,
+  Trash2,
+  Clock,
+  Loader2,
+  ExternalLink,
+  UploadCloud,
+  Calendar,
+  Info,
+  Layers,
+  ListTodo,
+  MessageSquare,
+  LayoutGrid,
+  List,
+  FileText,
+  Edit2,
+  ThumbsUp,
+  ThumbsDown,
+  Eye,
+  MessageCircle,
+  CornerDownRight,
+  Code,
+  FileVideo,
+  Globe,
+  Lock,
+} from "lucide-react";
+import { getSubtreeCompanyIds, useAuthStore } from "../../../store/authStore";
 import { useDataStore } from "../../../store/dataStore";
 import { supabase } from "../../../supabase";
 import ProjectList from "./components/ProjectList";
@@ -15,46 +46,84 @@ import ProgressTab from "./components/ProgressTab";
 import OpexTab from "./components/OpexTab";
 import FinanceTab from "./components/FinanceTab";
 
-const STATUS_OPTIONS = ['Planning', 'In Progress', 'Review', 'Completed'];
+const STATUS_OPTIONS = ["Planning", "In Progress", "Review", "Completed"];
 
 const DEFAULT_MILESTONES = {
-  in_progress: { drive_created: false, team_briefed: false, budget_cleared: false },
+  in_progress: {
+    drive_created: false,
+    team_briefed: false,
+    budget_cleared: false,
+  },
   review: { all_tasks_done: false, internal_qa: false },
-  completed: { client_approved: false, final_handover: false }
+  completed: { client_approved: false, final_handover: false },
 };
 
 const RESOURCE_TYPES = [
-  { id: 'drive', label: 'Google Drive', icon: FolderKanban, color: 'text-green-600', bg: 'bg-green-50 border-green-200' },
-  { id: 'figma', label: 'Figma / Design', icon: Edit2, color: 'text-purple-600', bg: 'bg-purple-50 border-purple-200' },
-  { id: 'github', label: 'GitHub / Code', icon: Code, color: 'text-gray-800', bg: 'bg-gray-100 border-gray-300' },
-  { id: 'video', label: 'Video / Media', icon: FileVideo, color: 'text-red-600', bg: 'bg-red-50 border-red-200' },
-  { id: 'website', label: 'Website / Link', icon: Globe, color: 'text-blue-600', bg: 'bg-blue-50 border-blue-200' },
+  {
+    id: "drive",
+    label: "Google Drive",
+    icon: FolderKanban,
+    color: "text-green-600",
+    bg: "bg-green-50 border-green-200",
+  },
+  {
+    id: "figma",
+    label: "Figma / Design",
+    icon: Edit2,
+    color: "text-purple-600",
+    bg: "bg-purple-50 border-purple-200",
+  },
+  {
+    id: "github",
+    label: "GitHub / Code",
+    icon: Code,
+    color: "text-gray-800",
+    bg: "bg-gray-100 border-gray-300",
+  },
+  {
+    id: "video",
+    label: "Video / Media",
+    icon: FileVideo,
+    color: "text-red-600",
+    bg: "bg-red-50 border-red-200",
+  },
+  {
+    id: "website",
+    label: "Website / Link",
+    icon: Globe,
+    color: "text-blue-600",
+    bg: "bg-blue-50 border-blue-200",
+  },
 ];
 
 const normalizeTaskStatus = (
   rawStatus: any,
   isCompleted: boolean
-): 'todo' | 'in_progress' | 'pending_review' | 'approved' => {
+): "todo" | "in_progress" | "pending_review" | "approved" => {
   if (
-    rawStatus === 'todo' ||
-    rawStatus === 'in_progress' ||
-    rawStatus === 'pending_review' ||
-    rawStatus === 'approved'
+    rawStatus === "todo" ||
+    rawStatus === "in_progress" ||
+    rawStatus === "pending_review" ||
+    rawStatus === "approved"
   ) {
     return rawStatus;
   }
-  const normalized = String(rawStatus || '').trim().toLowerCase();
-  if (normalized === 'in progress' || normalized === 'in_progress') return 'in_progress';
-  if (normalized === 'pending review' || normalized === 'pending_review') return 'pending_review';
+  const normalized = String(rawStatus || "")
+    .trim()
+    .toLowerCase();
+  if (normalized === "in progress" || normalized === "in_progress")
+    return "in_progress";
+  if (normalized === "pending review" || normalized === "pending_review")
+    return "pending_review";
   if (
-    normalized === 'approved' ||
-    normalized === 'completed' ||
-    normalized === 'done' ||
+    normalized === "approved" ||
+    normalized === "completed" ||
+    normalized === "done" ||
     isCompleted
   ) {
-    return 'approved';
+    return "approved";
   }
-  return 'todo';
+  return "todo";
 };
 
 const sortTasksConsistent = (taskList: any[]) =>
@@ -68,61 +137,142 @@ const sortTasksConsistent = (taskList: any[]) =>
 const buildTaskSnapshot = (stagedTasks: any[]) =>
   sortTasksConsistent(stagedTasks).map((t: any) => ({
     id: t.id ?? null,
-    tempId: t.id ? null : (t.tempId ?? null),
+    tempId: t.id ? null : t.tempId ?? null,
     title: t.title ?? "",
     assignee_id: t.assignee_id ? Number(t.assignee_id) : null,
     deadline: t.deadline || null,
     is_completed: !!t.is_completed,
   }));
 
-export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, onClearOverride, onCrossHandoff }: { autoOpenProjectId?: number | null, forcedCompanyId?: number | null, onClearOverride?: () => void, onCrossHandoff?: (projectId: number, compId: number) => void }) {
+export default function StandardProjects({
+  autoOpenProjectId,
+  forcedCompanyId,
+  onClearOverride,
+  onCrossHandoff,
+}: {
+  autoOpenProjectId?: number | null;
+  forcedCompanyId?: number | null;
+  onClearOverride?: () => void;
+  onCrossHandoff?: (projectId: number, compId: number) => void;
+}) {
   const { role, employeeId, activeWorkspace, companyId } = useAuthStore();
   const store = useDataStore();
-  const { projects, tasks, reports, employees, companies, customers, salaryPayments, projectAllocations, invoices, fetchAllData, targetProjectId, setTargetProjectId } = store;
+  const {
+    projects,
+    tasks,
+    reports,
+    employees,
+    companies,
+    customers,
+    salaryPayments,
+    projectAllocations,
+    invoices,
+    fetchAllData,
+    targetProjectId,
+    setTargetProjectId,
+  } = store;
   const location = useLocation();
   const navigate = useNavigate();
 
   const isSavingRef = useRef(false);
   const lastAutoOpenedIdRef = useRef<number | null>(null);
 
-  const [projectTab, setProjectTab] = useState<'all' | 'pending_billing'>('all');
+  const [projectTab, setProjectTab] = useState<"all" | "pending_billing">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState("All");
   const [filterCompanyId, setFilterCompanyId] = useState<string>("all");
-  const [sortOption, setSortOption] = useState<"newest" | "due_date_asc" | "due_date_desc">("newest");
-  const [layoutView, setLayoutView] = useState<'grid' | 'list'>('list');
+  const [sortOption, setSortOption] = useState<
+    "newest" | "due_date_asc" | "due_date_desc"
+  >("newest");
+  const [layoutView, setLayoutView] = useState<"grid" | "list">("list");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isInstantOpen, setIsInstantOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<"details" | "team" | "tasks" | "progress" | "opex" | "finance">("details");
+  const [modalTab, setModalTab] = useState<
+    "details" | "team" | "tasks" | "progress" | "opex" | "finance"
+  >("details");
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<'admin' | 'user'>('admin');
+  const [viewMode, setViewMode] = useState<"admin" | "user">("admin");
   const [roleSelectProject, setRoleSelectProject] = useState<any>(null);
 
-  const isImpersonating = role === 'admin' && activeWorkspace !== null;
-  const isGlobalAdmin = role === 'admin' && !isImpersonating;
-  const isHead = role === 'head' || isImpersonating;
-  const isUserView = role === 'user' || viewMode === 'user';
-  const isAdminView = (isGlobalAdmin || isHead) && viewMode === 'admin';
-  const currentCompanyId = forcedCompanyId ? forcedCompanyId.toString() : (isGlobalAdmin ? "" : (activeWorkspace || companyId));
+  const isAdmin = role === "admin";
+  const isHead = role === "head";
+  const isOpsManager = role === "ops_manager";
+  const isMarketing = role === "marketing_central";
+  const canManageProjects = isAdmin || isHead || isOpsManager;
 
-  const [expandedFinanceEmpId, setExpandedFinanceEmpId] = useState<number | null>(null);
+  const isImpersonating = isAdmin && activeWorkspace !== null;
+  const isGlobalAdmin = isAdmin && !isImpersonating;
+  const isUserView = role === "user" || viewMode === "user";
+  const isAdminView = canManageProjects && viewMode === "admin";
+
+  const currentCompanyId = forcedCompanyId
+    ? forcedCompanyId.toString()
+    : isGlobalAdmin
+    ? ""
+    : (activeWorkspace || companyId)?.toString() || "";
+
+  const scopeCompanyIds = useMemo<number[]>(() => {
+    if (isGlobalAdmin && !forcedCompanyId) {
+      return companies.map((c: any) => Number(c.id));
+    }
+    if (!currentCompanyId) return [];
+    const rootId = Number(currentCompanyId);
+    return isHead ? getSubtreeCompanyIds(companies, rootId) : [rootId];
+  }, [isGlobalAdmin, forcedCompanyId, companies, currentCompanyId, isHead]);
+
+  const allowedFinanceCompanyIds = useMemo<number[]>(() => {
+    if (isAdmin) return companies.map((c: any) => Number(c.id));
+    if (!isHead) return [];
+    return scopeCompanyIds.filter((cid) => {
+      const comp = companies.find((item: any) => Number(item.id) === cid);
+      return comp && comp.allow_head_finance !== false;
+    });
+  }, [isAdmin, isHead, companies, scopeCompanyIds]);
+
+  const showFinanceForCompany = (compId?: number | string | null) => {
+    if (isAdmin) return true;
+    if (!isHead || compId == null) return false;
+    return allowedFinanceCompanyIds.includes(Number(compId));
+  };
+
+  const selectableCompanies = useMemo(() => {
+    if (isAdmin) return companies;
+    return companies.filter(
+      (c: any) =>
+        scopeCompanyIds.includes(Number(c.id)) && c.status === "active"
+    );
+  }, [isAdmin, companies, scopeCompanyIds]);
+
+  const [expandedFinanceEmpId, setExpandedFinanceEmpId] = useState<number | null>(
+    null
+  );
   const [showDescription, setShowDescription] = useState(false);
 
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [taskToUpload, setTaskToUpload] = useState<any>(null);
   const [uploadNote, setUploadNote] = useState("");
 
-  const [timelineModalEmpId, setTimelineModalEmpId] = useState<number | null>(null);
+  const [timelineModalEmpId, setTimelineModalEmpId] = useState<number | null>(
+    null
+  );
   const [taskRedirectPrompt, setTaskRedirectPrompt] = useState<any>(null);
 
-  const [customAlert, setCustomAlert] = useState<{title: string, message: string, type: 'error' | 'success' | 'info'} | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{title: string, message: string, action: () => void} | null>(null);
+  const [customAlert, setCustomAlert] = useState<{
+    title: string;
+    message: string;
+    type: "error" | "success" | "info";
+  } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    action: () => void;
+  } | null>(null);
   const [showDiscardPrompt, setShowDiscardPrompt] = useState(false);
 
   const [reactionFormId, setReactionFormId] = useState<string | null>(null);
@@ -130,67 +280,125 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editingEntryText, setEditingEntryText] = useState("");
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = new Date().toISOString().split("T")[0];
 
   const [formData, setFormData] = useState({
-    name: "", description: "", priority: "Medium", status: "Planning", expected_amount: 0,
-    approval_date: today, due_date: "", company_id: "", customer_id: "", internal_company_id: "",
-    resource_links: [] as {id: string, title: string, url: string, type: string}[],
-    assignee_ids: [] as number[], milestones: DEFAULT_MILESTONES
+    name: "",
+    description: "",
+    priority: "Medium",
+    status: "Planning",
+    expected_amount: 0,
+    approval_date: today,
+    due_date: "",
+    company_id: currentCompanyId,
+    customer_id: "",
+    internal_company_id: "",
+    resource_links: [] as { id: string; title: string; url: string; type: string }[],
+    assignee_ids: [] as number[],
+    milestones: DEFAULT_MILESTONES,
   });
 
-  const [customerType, setCustomerType] = useState<"existing" | "new" | "in_house">("existing");
+  const [customerType, setCustomerType] = useState<
+    "existing" | "new" | "in_house"
+  >("existing");
   const [newCustomer, setNewCustomer] = useState({ name: "", phone: "" });
-  const [newResource, setNewResource] = useState({ title: "", url: "", type: "website" });
+  const [newResource, setNewResource] = useState({
+    title: "",
+    url: "",
+    type: "website",
+  });
   const [showResourceForm, setShowResourceForm] = useState(false);
 
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskAssignee, setNewTaskAssignee] = useState<number | "">("");
   const [newTaskDeadline, setNewTaskDeadline] = useState("");
   const [pendingTasks, setPendingTasks] = useState<any[]>([]);
-  const [editingTaskKey, setEditingTaskKey] = useState<string | number | null>(null);
-  const [editTaskForm, setEditTaskForm] = useState<{ title: string; assignee_id: number | string; deadline: string }>({ title: "", assignee_id: "", deadline: "" });
+  const [editingTaskKey, setEditingTaskKey] = useState<string | number | null>(
+    null
+  );
+  const [editTaskForm, setEditTaskForm] = useState<{
+    title: string;
+    assignee_id: number | string;
+    deadline: string;
+  }>({ title: "", assignee_id: "", deadline: "" });
 
   const [myReportText, setMyReportText] = useState("");
   const [isPrintingPayslip, setIsPrintingPayslip] = useState(false);
 
-  const [allocationsForm, setAllocationsForm] = useState<{[empId: number]: {allocated: number, incentive: number}}>({});
-  const [paymentForm, setPaymentForm] = useState({ employee_id: "", amount: 0, payment_type: "Advance", notes: "" });
+  const [allocationsForm, setAllocationsForm] = useState<{
+    [empId: number]: { allocated: number; incentive: number };
+  }>({});
+  const [paymentForm, setPaymentForm] = useState({
+    employee_id: "",
+    amount: 0,
+    payment_type: "Advance",
+    notes: "",
+  });
   const [editingPaymentId, setEditingPaymentId] = useState<number | null>(null);
-  const [editPaymentForm, setEditPaymentForm] = useState({ amount: 0, payment_type: "Standard" });
+  const [editPaymentForm, setEditPaymentForm] = useState({
+    amount: 0,
+    payment_type: "Standard",
+  });
 
   const [projectExpenses, setProjectExpenses] = useState<any[]>([]);
-  const [newExpense, setNewExpense] = useState({ category: "Software & Tools", description: "", amount: 0 });
+  const [newExpense, setNewExpense] = useState({
+    category: "Software & Tools",
+    description: "",
+    amount: 0,
+  });
 
-  const currentCompany = companies.find((c: any) => c.id?.toString() === currentCompanyId?.toString());
-  const showFinance = role === 'admin' || (role === 'head' && currentCompany?.allow_head_finance !== false);
+  const showFinance = selectedProject
+    ? showFinanceForCompany(selectedProject.company_id)
+    : isAdmin || (isHead && allowedFinanceCompanyIds.length > 0);
 
-  const myReport = selectedProject ? reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === employeeId?.toString()) : null;
+  const myReport = selectedProject
+    ? reports.find(
+        (r: any) =>
+          r.project_id?.toString() === selectedProject.id?.toString() &&
+          r.employee_id?.toString() === employeeId?.toString()
+      )
+    : null;
   const myEntries = Array.isArray(myReport?.entries) ? myReport.entries : [];
-  const adminTimelineReport = (selectedProject && timelineModalEmpId) ? reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === timelineModalEmpId?.toString()) : null;
-  const adminTimelineEntries = Array.isArray(adminTimelineReport?.entries) ? adminTimelineReport.entries : [];
+  const adminTimelineReport =
+    selectedProject && timelineModalEmpId
+      ? reports.find(
+          (r: any) =>
+            r.project_id?.toString() === selectedProject.id?.toString() &&
+            r.employee_id?.toString() === timelineModalEmpId?.toString()
+        )
+      : null;
+  const adminTimelineEntries = Array.isArray(adminTimelineReport?.entries)
+    ? adminTimelineReport.entries
+    : [];
 
   const currentSnapshot = JSON.stringify({
     formData,
     taskSnapshot: buildTaskSnapshot(pendingTasks),
     customerType,
-    newCustomer
+    newCustomer,
   });
-  const hasUnsavedChanges = initialSnapshot !== null && initialSnapshot !== currentSnapshot;
+  const hasUnsavedChanges =
+    initialSnapshot !== null && initialSnapshot !== currentSnapshot;
 
   useEffect(() => {
-    if (location.state?.view === 'pending_billing') {
-      setProjectTab('pending_billing');
+    if (location.state?.view === "pending_billing") {
+      setProjectTab("pending_billing");
       window.history.replaceState({}, document.title);
     }
   }, [location]);
 
   useLayoutEffect(() => {
-    if (autoOpenProjectId && projects.length > 0 && lastAutoOpenedIdRef.current !== autoOpenProjectId) {
-      const projToOpen = projects.find((p: any) => p.id === autoOpenProjectId);
+    if (
+      autoOpenProjectId &&
+      projects.length > 0 &&
+      lastAutoOpenedIdRef.current !== autoOpenProjectId
+    ) {
+      const projToOpen = projects.find(
+        (p: any) => p.id === autoOpenProjectId
+      );
       if (projToOpen) {
         lastAutoOpenedIdRef.current = autoOpenProjectId;
-        openProjectDetails(projToOpen, role === 'user' ? 'user' : 'admin', false);
+        openProjectDetails(projToOpen, canManageProjects ? "admin" : "user", false);
       }
     }
     if (!autoOpenProjectId) {
@@ -199,77 +407,122 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
     if (targetProjectId && projects.length > 0) {
       const projToOpen = projects.find((p: any) => p.id === targetProjectId);
       if (projToOpen) {
-        openProjectDetails(projToOpen, role === 'user' ? 'user' : 'admin', true);
+        openProjectDetails(projToOpen, canManageProjects ? "admin" : "user", true);
         setTargetProjectId(null);
       }
     }
-  }, [autoOpenProjectId, targetProjectId, projects, role, setTargetProjectId]);
+  }, [autoOpenProjectId, targetProjectId, projects, canManageProjects, setTargetProjectId]);
 
   const loadProjectExpenses = async (projectId: number) => {
     try {
-      const { data, error } = await supabase.from('expenses').select('*').eq('project_id', projectId);
+      const { data, error } = await supabase
+        .from("expenses")
+        .select("*")
+        .eq("project_id", projectId);
       if (error) throw error;
       setProjectExpenses(data || []);
-    } catch (err) { console.error("Failed to load OpEx", err); }
+    } catch (err) {
+      console.error("Failed to load OpEx", err);
+    }
   };
 
-  const pendingBillingProjects = projects.filter(p => {
+  const pendingBillingProjects = projects.filter((p: any) => {
+    if (p.is_archived || p.status === "Cancelled") return false;
+    if (!showFinanceForCompany(p.company_id)) return false;
     if (invoices.some((inv: any) => inv.project_id === p.id)) return false;
-    if (p.status === 'Cancelled') return false;
     if (isGlobalAdmin) {
-      if (filterCompanyId !== "all" && p.company_id?.toString() !== filterCompanyId) return false;
-    } else {
-      if (p.company_id?.toString() !== currentCompanyId?.toString()) return false;
+      if (
+        filterCompanyId !== "all" &&
+        p.company_id?.toString() !== filterCompanyId
+      ) {
+        return false;
+      }
+      return true;
     }
-    return true;
+    return scopeCompanyIds.includes(Number(p.company_id));
   });
 
-  const baseProjects = projectTab === 'pending_billing' ? pendingBillingProjects : projects;
+  const baseProjects =
+    projectTab === "pending_billing" ? pendingBillingProjects : projects;
 
-  const visibleProjects = baseProjects.filter(p => {
-    if (!p.name) return false;
-    const projComp = companies.find((c: any) => c.id?.toString() === p.company_id?.toString());
-    const customer = customers.find((c: any) => c.id?.toString() === p.customer_id?.toString());
-    const searchTarget = `${p.name} ${projComp?.name || ''} ${customer?.name || ''}`.toLowerCase();
-    const matchesSearch = searchTarget.includes(searchQuery.toLowerCase());
-    const matchesStatus = filterStatus === "All" || p.status === filterStatus;
+  const visibleProjects = baseProjects
+    .filter((p: any) => {
+      if (!p.name || p.is_archived) return false;
+      const projComp = companies.find(
+        (c: any) => c.id?.toString() === p.company_id?.toString()
+      );
+      const customer = customers.find(
+        (c: any) => c.id?.toString() === p.customer_id?.toString()
+      );
+      const searchTarget = `${p.name} ${projComp?.name || ""} ${
+        customer?.name || ""
+      }`.toLowerCase();
+      const matchesSearch = searchTarget.includes(searchQuery.toLowerCase());
+      const matchesStatus =
+        filterStatus === "All" || p.status === filterStatus;
 
-    if (isGlobalAdmin) {
-      const matchesCompany = filterCompanyId === "all" || p.company_id?.toString() === filterCompanyId;
-      return matchesSearch && matchesStatus && matchesCompany;
-    }
+      if (isGlobalAdmin) {
+        const matchesCompany =
+          filterCompanyId === "all" ||
+          p.company_id?.toString() === filterCompanyId;
+        return matchesSearch && matchesStatus && matchesCompany;
+      }
 
-    const isAssigned = isHead || (Array.isArray(p.assignee_ids) ? p.assignee_ids : []).includes(employeeId);
-    return matchesSearch && matchesStatus && isAssigned && p.company_id?.toString() === currentCompanyId?.toString();
-  }).sort((a, b) => {
-    if (sortOption === "newest") {
-      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-    } else if (sortOption === "due_date_asc") {
-      const dateA = a.due_date ? new Date(a.due_date).getTime() : Infinity;
-      const dateB = b.due_date ? new Date(b.due_date).getTime() : Infinity;
-      return dateA - dateB;
-    } else if (sortOption === "due_date_desc") {
-      const dateA = a.due_date ? new Date(a.due_date).getTime() : -Infinity;
-      const dateB = b.due_date ? new Date(b.due_date).getTime() : -Infinity;
-      return dateB - dateA;
-    }
-    return 0;
-  });
+      const inScope = scopeCompanyIds.includes(Number(p.company_id));
+      const isAssigned =
+        canManageProjects ||
+        (Array.isArray(p.assignee_ids) ? p.assignee_ids : []).includes(
+          employeeId
+        );
+      return matchesSearch && matchesStatus && inScope && isAssigned;
+    })
+    .sort((a: any, b: any) => {
+      if (sortOption === "newest") {
+        return (
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      } else if (sortOption === "due_date_asc") {
+        const dateA = a.due_date ? new Date(a.due_date).getTime() : Infinity;
+        const dateB = b.due_date ? new Date(b.due_date).getTime() : Infinity;
+        return dateA - dateB;
+      } else if (sortOption === "due_date_desc") {
+        const dateA = a.due_date ? new Date(a.due_date).getTime() : -Infinity;
+        const dateB = b.due_date ? new Date(b.due_date).getTime() : -Infinity;
+        return dateB - dateA;
+      }
+      return 0;
+    });
 
   const totalPages = Math.ceil(visibleProjects.length / itemsPerPage) || 1;
-  const paginatedProjects = visibleProjects.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
-  const availableCustomers = customers.filter(c => c.company_id === parseInt(formData.company_id || '0'));
+  const paginatedProjects = visibleProjects.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
+  const availableCustomers = customers.filter(
+    (c: any) => Number(c.company_id) === parseInt(formData.company_id || "0", 10)
+  );
 
-  const availableEmployees = employees.filter(emp => {
-    const assignments = emp.company_roles && emp.company_roles.length > 0 ? emp.company_roles : [{ company_id: emp.company_id, access_level: emp.access_level }];
-    const hasGlobalAdmin = assignments.some((cr: any) => cr.access_level === 'admin');
+  const availableEmployees = employees.filter((emp: any) => {
+    if (emp.is_active === false) return false;
+    const assignments =
+      Array.isArray(emp.company_roles) && emp.company_roles.length > 0
+        ? emp.company_roles
+        : [{ company_id: emp.company_id, access_level: emp.access_level }];
+    const hasGlobalAdmin = assignments.some(
+      (cr: any) => cr.access_level === "admin"
+    );
     if (hasGlobalAdmin) return false;
-    return assignments.some((cr: any) => cr.company_id?.toString() === formData.company_id?.toString());
+    return assignments.some(
+      (cr: any) => cr.company_id?.toString() === formData.company_id?.toString()
+    );
   });
 
   const handleCloseModal = () => {
     if (isSavingRef.current || isSaving) return;
-    if (hasUnsavedChanges) { setShowDiscardPrompt(true); return; }
+    if (hasUnsavedChanges) {
+      setShowDiscardPrompt(true);
+      return;
+    }
     executeClose();
   };
 
@@ -282,111 +535,290 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
     setEditingTaskKey(null);
     if (onClearOverride) onClearOverride();
     if (location.state?.returnTo) {
-      navigate(location.state.returnTo, { state: { openProject: location.state.keepOpen, showLoadingMask: true } });
+      navigate(location.state.returnTo, {
+        state: {
+          openProject: location.state.keepOpen,
+          showLoadingMask: true,
+        },
+      });
     }
   };
 
   const handleProjectClick = (project: any) => {
-    const projComp = companies.find((c: any) => c.id === project.company_id);
-    const isAcademyProj = projComp?.business_type === 'academy' || ['Course', 'Workshop', 'Internship'].includes(project.metadata?.type);
+    const projComp = companies.find(
+      (c: any) => c.id === project.company_id
+    );
+    const isAcademyProj =
+      projComp?.business_type === "academy" ||
+      ["Course", "Workshop", "Internship"].includes(project.metadata?.type);
     if (isGlobalAdmin && isAcademyProj) {
       if (onCrossHandoff) onCrossHandoff(project.id, project.company_id);
       return;
     }
-    if ((role === 'admin' || role === 'head') && (Array.isArray(project.assignee_ids) ? project.assignee_ids : []).includes(employeeId)) {
+    if (
+      canManageProjects &&
+      (Array.isArray(project.assignee_ids) ? project.assignee_ids : []).includes(
+        employeeId
+      )
+    ) {
       setRoleSelectProject(project);
     } else {
-      openProjectDetails(project, role === 'user' ? 'user' : 'admin');
+      openProjectDetails(project, canManageProjects ? "admin" : "user");
     }
   };
 
   const openNewProject = () => {
-    setViewMode('admin'); setSelectedProject(null); setIsInstantOpen(false);
+    setViewMode("admin");
+    setSelectedProject(null);
+    setIsInstantOpen(false);
+    const defaultComp =
+      currentCompanyId || selectableCompanies[0]?.id?.toString() || "";
     const defaultFormData = {
-      name: "", description: "", priority: "Medium", status: "Planning", expected_amount: 0,
-      approval_date: today, due_date: "", company_id: currentCompanyId?.toString() || "",
-      customer_id: "", internal_company_id: "", resource_links: [], assignee_ids: [],
-      milestones: DEFAULT_MILESTONES
+      name: "",
+      description: "",
+      priority: "Medium",
+      status: "Planning",
+      expected_amount: 0,
+      approval_date: today,
+      due_date: "",
+      company_id: defaultComp,
+      customer_id: "",
+      internal_company_id: "",
+      resource_links: [],
+      assignee_ids: [],
+      milestones: DEFAULT_MILESTONES,
     };
-    setFormData(defaultFormData); setCustomerType("existing"); setNewCustomer({ name: "", phone: "" });
-    setPendingTasks([]); setProjectExpenses([]); setNewTaskTitle(""); setNewTaskAssignee(""); setNewTaskDeadline("");
-    setAllocationsForm({}); setExpandedFinanceEmpId(null); setShowResourceForm(false); setShowDescription(false);
-    setModalTab("details"); setEditingPaymentId(null); setEditingTaskKey(null); setShowDiscardPrompt(false);
-    setInitialSnapshot(JSON.stringify({ formData: defaultFormData, taskSnapshot: [], customerType: "existing", newCustomer: { name: "", phone: "" } }));
+    setFormData(defaultFormData);
+    setCustomerType("existing");
+    setNewCustomer({ name: "", phone: "" });
+    setPendingTasks([]);
+    setProjectExpenses([]);
+    setNewTaskTitle("");
+    setNewTaskAssignee("");
+    setNewTaskDeadline("");
+    setAllocationsForm({});
+    setExpandedFinanceEmpId(null);
+    setShowResourceForm(false);
+    setShowDescription(false);
+    setModalTab("details");
+    setEditingPaymentId(null);
+    setEditingTaskKey(null);
+    setShowDiscardPrompt(false);
+    setInitialSnapshot(
+      JSON.stringify({
+        formData: defaultFormData,
+        taskSnapshot: [],
+        customerType: "existing",
+        newCustomer: { name: "", phone: "" },
+      })
+    );
     setIsModalOpen(true);
   };
 
-  const openProjectDetails = (project: any, mode: 'admin' | 'user', instant = false) => {
-    setViewMode(mode); setRoleSelectProject(null); setSelectedProject(project); setIsInstantOpen(instant);
+  const openProjectDetails = (
+    project: any,
+    mode: "admin" | "user",
+    instant = false
+  ) => {
+    setViewMode(mode);
+    setRoleSelectProject(null);
+    setSelectedProject(project);
+    setIsInstantOpen(instant);
     const safeMilestones = {
-      in_progress: { ...DEFAULT_MILESTONES.in_progress, ...(project.milestones?.in_progress || {}) },
-      review: { ...DEFAULT_MILESTONES.review, ...(project.milestones?.review || {}) },
-      completed: { ...DEFAULT_MILESTONES.completed, ...(project.milestones?.completed || {}) }
+      in_progress: {
+        ...DEFAULT_MILESTONES.in_progress,
+        ...(project.milestones?.in_progress || {}),
+      },
+      review: {
+        ...DEFAULT_MILESTONES.review,
+        ...(project.milestones?.review || {}),
+      },
+      completed: {
+        ...DEFAULT_MILESTONES.completed,
+        ...(project.milestones?.completed || {}),
+      },
     };
-    let mappedLinks = Array.isArray(project.resource_links) ? project.resource_links : [];
+    let mappedLinks = Array.isArray(project.resource_links)
+      ? project.resource_links
+      : [];
     if (project.drive_folder_url && mappedLinks.length === 0) {
-      mappedLinks = [{ id: crypto.randomUUID(), title: "Primary Workspace", url: project.drive_folder_url, type: 'drive' }];
+      mappedLinks = [
+        {
+          id: crypto.randomUUID(),
+          title: "Primary Workspace",
+          url: project.drive_folder_url,
+          type: "drive",
+        },
+      ];
     }
     const loadedFormData = {
-      name: project.name || "", description: project.description || "", priority: project.priority || "Medium", status: project.status || "Planning",
-      expected_amount: project.expected_amount || project.total_value || 0, approval_date: project.approval_date || today, due_date: project.due_date || "",
-      company_id: project.company_id?.toString() || "", customer_id: project.customer_id?.toString() || "",
-      internal_company_id: project.internal_company_id?.toString() || "", resource_links: mappedLinks,
-      assignee_ids: Array.isArray(project.assignee_ids) ? project.assignee_ids : [], milestones: safeMilestones
+      name: project.name || "",
+      description: project.description || "",
+      priority: project.priority || "Medium",
+      status: project.status || "Planning",
+      expected_amount: project.expected_amount || project.total_value || 0,
+      approval_date: project.approval_date || today,
+      due_date: project.due_date || "",
+      company_id: project.company_id?.toString() || "",
+      customer_id: project.customer_id?.toString() || "",
+      internal_company_id: project.internal_company_id?.toString() || "",
+      resource_links: mappedLinks,
+      assignee_ids: Array.isArray(project.assignee_ids)
+        ? project.assignee_ids
+        : [],
+      milestones: safeMilestones,
     };
-    const loadedCustomerType = project.internal_company_id ? "in_house" : project.customer_id ? "existing" : "in_house";
+    const loadedCustomerType = project.internal_company_id
+      ? "in_house"
+      : project.customer_id
+      ? "existing"
+      : "in_house";
     const freshTasks = useDataStore.getState().tasks;
-    const loadedTasks = sortTasksConsistent(freshTasks.filter((t: any) => t.project_id?.toString() === project.id?.toString()));
-    setFormData(loadedFormData); setCustomerType(loadedCustomerType); setNewCustomer({ name: "", phone: "" });
-    setPendingTasks(loadedTasks); loadProjectExpenses(project.id);
-    setNewTaskTitle(""); setNewTaskAssignee(""); setNewTaskDeadline(""); setExpandedFinanceEmpId(null); setShowResourceForm(false);
-    setTimelineModalEmpId(null); setReactionFormId(null); setShowDescription(!!project.description); setEditingPaymentId(null); setEditingTaskKey(null); setShowDiscardPrompt(false);
-    setInitialSnapshot(JSON.stringify({ formData: loadedFormData, taskSnapshot: buildTaskSnapshot(loadedTasks), customerType: loadedCustomerType, newCustomer: { name: "", phone: "" } }));
+    const loadedTasks = sortTasksConsistent(
+      freshTasks.filter(
+        (t: any) => t.project_id?.toString() === project.id?.toString()
+      )
+    );
+    setFormData(loadedFormData);
+    setCustomerType(loadedCustomerType);
+    setNewCustomer({ name: "", phone: "" });
+    setPendingTasks(loadedTasks);
+    void loadProjectExpenses(project.id);
+    setNewTaskTitle("");
+    setNewTaskAssignee("");
+    setNewTaskDeadline("");
+    setExpandedFinanceEmpId(null);
+    setShowResourceForm(false);
+    setTimelineModalEmpId(null);
+    setReactionFormId(null);
+    setShowDescription(!!project.description);
+    setEditingPaymentId(null);
+    setEditingTaskKey(null);
+    setShowDiscardPrompt(false);
+    setInitialSnapshot(
+      JSON.stringify({
+        formData: loadedFormData,
+        taskSnapshot: buildTaskSnapshot(loadedTasks),
+        customerType: loadedCustomerType,
+        newCustomer: { name: "", phone: "" },
+      })
+    );
     const currentAlloc: any = {};
     if (Array.isArray(project.assignee_ids)) {
       project.assignee_ids.forEach((id: number) => {
-        const a = projectAllocations.find(pa => pa.project_id?.toString() === project.id?.toString() && pa.employee_id?.toString() === id.toString());
-        currentAlloc[id] = { allocated: a?.allocated_amount || 0, incentive: a?.incentive_amount || 0 };
+        const a = projectAllocations.find(
+          (pa: any) =>
+            pa.project_id?.toString() === project.id?.toString() &&
+            pa.employee_id?.toString() === id.toString()
+        );
+        currentAlloc[id] = {
+          allocated: a?.allocated_amount || 0,
+          incentive: a?.incentive_amount || 0,
+        };
       });
     }
-    setAllocationsForm(currentAlloc); setModalTab("details"); setIsModalOpen(true);
+    setAllocationsForm(currentAlloc);
+    setModalTab("details");
+    setIsModalOpen(true);
   };
 
-  const handleMilestoneToggle = (phase: keyof typeof DEFAULT_MILESTONES, key: string) => {
+  const handleMilestoneToggle = (
+    phase: keyof typeof DEFAULT_MILESTONES,
+    key: string
+  ) => {
     if (isUserView) return;
     const newMilestones = { ...formData.milestones };
-    if (!newMilestones[phase]) newMilestones[phase] = { ...DEFAULT_MILESTONES[phase] };
-    newMilestones[phase] = { ...newMilestones[phase], [key]: !newMilestones[phase][key as keyof typeof newMilestones[typeof phase]] };
+    if (!newMilestones[phase])
+      newMilestones[phase] = { ...DEFAULT_MILESTONES[phase] };
+    newMilestones[phase] = {
+      ...newMilestones[phase],
+      [key]:
+        !newMilestones[phase][key as keyof (typeof newMilestones)[typeof phase]],
+    };
     let newStatus = formData.status;
-    const inProgressReqs = Object.values(newMilestones.in_progress || {}).every(Boolean);
+    const inProgressReqs = Object.values(
+      newMilestones.in_progress || {}
+    ).every(Boolean);
     const reviewReqs = Object.values(newMilestones.review || {}).every(Boolean);
-    const completedReqs = Object.values(newMilestones.completed || {}).every(Boolean);
-    if (completedReqs && reviewReqs && inProgressReqs) newStatus = 'Completed';
-    else if (reviewReqs && inProgressReqs) newStatus = 'Review';
-    else if (inProgressReqs) newStatus = 'In Progress';
-    else newStatus = 'Planning';
+    const completedReqs = Object.values(newMilestones.completed || {}).every(
+      Boolean
+    );
+    if (completedReqs && reviewReqs && inProgressReqs) newStatus = "Completed";
+    else if (reviewReqs && inProgressReqs) newStatus = "Review";
+    else if (inProgressReqs) newStatus = "In Progress";
+    else newStatus = "Planning";
     setFormData({ ...formData, milestones: newMilestones, status: newStatus });
   };
 
   const handleSaveProject = async () => {
-    if (!formData.name.trim()) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "Project Name is mandatory.", type: "error" }); }
-    if (!formData.company_id) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "Owning Subsidiary is mandatory.", type: "error" }); }
-    if (customerType === 'existing' && !formData.customer_id) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "Customer / Client is mandatory.", type: "error" }); }
-    if (customerType === 'new' && !newCustomer.name.trim()) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "New Client Name is mandatory.", type: "error" }); }
-    if (customerType === 'in_house' && !formData.internal_company_id) { setModalTab('details'); return setCustomAlert({ title: "Validation Error", message: "Internal Target is mandatory.", type: "error" }); }
+    if (!formData.name.trim()) {
+      setModalTab("details");
+      return setCustomAlert({
+        title: "Validation Error",
+        message: "Project Name is mandatory.",
+        type: "error",
+      });
+    }
+    if (!formData.company_id) {
+      setModalTab("details");
+      return setCustomAlert({
+        title: "Validation Error",
+        message: "Owning Subsidiary is mandatory.",
+        type: "error",
+      });
+    }
+    if (customerType === "existing" && !formData.customer_id) {
+      setModalTab("details");
+      return setCustomAlert({
+        title: "Validation Error",
+        message: "Customer / Client is mandatory.",
+        type: "error",
+      });
+    }
+    if (customerType === "new" && !newCustomer.name.trim()) {
+      setModalTab("details");
+      return setCustomAlert({
+        title: "Validation Error",
+        message: "New Client Name is mandatory.",
+        type: "error",
+      });
+    }
+    if (customerType === "in_house" && !formData.internal_company_id) {
+      setModalTab("details");
+      return setCustomAlert({
+        title: "Validation Error",
+        message: "Internal Target is mandatory.",
+        type: "error",
+      });
+    }
 
     const parsedCompanyId = parseInt(formData.company_id, 10);
-    let finalCustomerId: number | null = formData.customer_id ? parseInt(formData.customer_id, 10) : null;
+    let finalCustomerId: number | null = formData.customer_id
+      ? parseInt(formData.customer_id, 10)
+      : null;
     let finalInternalId: number | null = null;
     isSavingRef.current = true;
     setIsSaving(true);
     try {
-      if (customerType === 'new') {
-        const { data: cData, error: cError } = await supabase.from('customers').insert([{ company_id: parsedCompanyId, name: newCustomer.name, phone: newCustomer.phone }]).select().single();
+      if (customerType === "new") {
+        const { data: cData, error: cError } = await supabase
+          .from("customers")
+          .insert([
+            {
+              company_id: parsedCompanyId,
+              name: newCustomer.name,
+              phone: newCustomer.phone,
+            },
+          ])
+          .select()
+          .single();
         if (cError) throw cError;
         finalCustomerId = cData.id;
-      } else if (customerType === 'in_house') {
-        finalCustomerId = null; finalInternalId = formData.internal_company_id ? parseInt(formData.internal_company_id, 10) : null;
+      } else if (customerType === "in_house") {
+        finalCustomerId = null;
+        finalInternalId = formData.internal_company_id
+          ? parseInt(formData.internal_company_id, 10)
+          : null;
       }
       const payload = {
         ...formData,
@@ -398,39 +830,56 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         due_date: formData.due_date || null,
         drive_folder_url: null,
         resource_links: formData.resource_links,
-        milestones: formData.milestones
+        milestones: formData.milestones,
       };
 
       let savedProjectId = selectedProject?.id;
       if (!selectedProject) {
-        const { data, error } = await supabase.from('projects').insert([payload]).select().single();
+        const { data, error } = await supabase
+          .from("projects")
+          .insert([payload])
+          .select()
+          .single();
         if (error) throw new Error(error.message);
         savedProjectId = data.id;
       } else {
-        const { error } = await supabase.from('projects').update(payload).eq('id', selectedProject.id);
+        const { error } = await supabase
+          .from("projects")
+          .update(payload)
+          .eq("id", selectedProject.id);
         if (error) throw new Error(error.message);
       }
 
       const originalTasks = selectedProject
-        ? useDataStore.getState().tasks.filter((t: any) => t.project_id?.toString() === selectedProject.id?.toString())
+        ? useDataStore
+            .getState()
+            .tasks.filter(
+              (t: any) =>
+                t.project_id?.toString() === selectedProject.id?.toString()
+            )
         : [];
 
-      const tasksToInsert = pendingTasks.filter(t => !t.id).map(t => {
-        const normalizedStatus = normalizeTaskStatus(t.status, !!t.is_completed);
-        return {
-          project_id: savedProjectId,
-          company_id: parsedCompanyId,
-          bucket: 'operations',
-          title: t.title,
-          assignee_id: t.assignee_id ? Number(t.assignee_id) : null,
-          created_by: employeeId || null,
-          is_completed: normalizedStatus === 'approved',
-          deadline: t.deadline || null,
-          status: normalizedStatus
-        };
-      });
+      const tasksToInsert = pendingTasks
+        .filter((t) => !t.id)
+        .map((t) => {
+          const normalizedStatus = normalizeTaskStatus(
+            t.status,
+            !!t.is_completed
+          );
+          return {
+            project_id: savedProjectId,
+            company_id: parsedCompanyId,
+            bucket: "operations",
+            title: t.title,
+            assignee_id: t.assignee_id ? Number(t.assignee_id) : null,
+            created_by: employeeId || null,
+            is_completed: normalizedStatus === "approved",
+            deadline: t.deadline || null,
+            status: normalizedStatus,
+          };
+        });
 
-      const tasksToUpdate = pendingTasks.filter(st => {
+      const tasksToUpdate = pendingTasks.filter((st) => {
         if (!st.id) return false;
         const ot = originalTasks.find((o: any) => o.id === st.id);
         if (!ot) return false;
@@ -446,14 +895,14 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
       });
 
       const tasksToDelete = originalTasks
-        .filter((ot: any) => !pendingTasks.some(st => st.id === ot.id))
+        .filter((ot: any) => !pendingTasks.some((st) => st.id === ot.id))
         .map((t: any) => t.id);
 
       if (tasksToInsert.length > 0) {
         const { data: insertedTasks, error } = await supabase
-          .from('project_tasks')
+          .from("project_tasks")
           .insert(tasksToInsert)
-          .select('id, title, assignee_id, deadline');
+          .select("id, title, assignee_id, deadline");
         if (error) throw new Error(`Failed to insert tasks: ${error.message}`);
 
         const assignmentNotifications = (insertedTasks || [])
@@ -461,63 +910,85 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           .map((t: any) => ({
             employee_id: Number(t.assignee_id),
             company_id: parsedCompanyId,
-            type: 'task_assigned',
-            title: 'New Operations Task Assigned',
-            message: `"${t.title}"${t.deadline ? ` · Due ${t.deadline}` : ''}`,
-            entity_type: 'task',
+            type: "task_assigned",
+            title: "New Operations Task Assigned",
+            message: `"${t.title}"${t.deadline ? ` · Due ${t.deadline}` : ""}`,
+            entity_type: "task",
             entity_id: t.id,
           }));
 
         if (assignmentNotifications.length > 0) {
-          await supabase.from('notifications').insert(assignmentNotifications);
+          await supabase.from("notifications").insert(assignmentNotifications);
         }
       }
 
       if (tasksToDelete.length > 0) {
-        const { error } = await supabase.from('project_tasks').delete().in('id', tasksToDelete);
+        const { error } = await supabase
+          .from("project_tasks")
+          .delete()
+          .in("id", tasksToDelete);
         if (error) throw new Error(`Failed to delete tasks: ${error.message}`);
       }
 
       for (const tu of tasksToUpdate) {
-        const normalizedStatus = normalizeTaskStatus(tu.status, !!tu.is_completed);
-        const { error } = await supabase.from('project_tasks').update({
-          company_id: parsedCompanyId,
-          bucket: tu.bucket || 'operations',
-          title: tu.title,
-          assignee_id: tu.assignee_id ? Number(tu.assignee_id) : null,
-          is_completed: normalizedStatus === 'approved',
-          deadline: tu.deadline || null,
-          status: normalizedStatus
-        }).eq('id', tu.id);
+        const normalizedStatus = normalizeTaskStatus(
+          tu.status,
+          !!tu.is_completed
+        );
+        const { error } = await supabase
+          .from("project_tasks")
+          .update({
+            company_id: parsedCompanyId,
+            bucket: tu.bucket || "operations",
+            title: tu.title,
+            assignee_id: tu.assignee_id ? Number(tu.assignee_id) : null,
+            is_completed: normalizedStatus === "approved",
+            deadline: tu.deadline || null,
+            status: normalizedStatus,
+          })
+          .eq("id", tu.id);
         if (error) throw new Error(`Failed to update task: ${error.message}`);
       }
 
       await fetchAllData();
 
-      // Read freshly fetched state directly from Zustand store (avoids stale closure)
       const freshStore = useDataStore.getState();
       const finalTasks = sortTasksConsistent(
-        freshStore.tasks.filter((t: any) => t.project_id?.toString() === savedProjectId?.toString())
+        freshStore.tasks.filter(
+          (t: any) => t.project_id?.toString() === savedProjectId?.toString()
+        )
       );
-      const freshProject = freshStore.projects.find((p: any) => p.id?.toString() === savedProjectId?.toString());
+      const freshProject = freshStore.projects.find(
+        (p: any) => p.id?.toString() === savedProjectId?.toString()
+      );
       if (freshProject) setSelectedProject(freshProject);
 
       setPendingTasks(finalTasks);
       setShowDiscardPrompt(false);
-      setInitialSnapshot(JSON.stringify({
-        formData,
-        taskSnapshot: buildTaskSnapshot(finalTasks),
-        customerType,
-        newCustomer
-      }));
+      setInitialSnapshot(
+        JSON.stringify({
+          formData,
+          taskSnapshot: buildTaskSnapshot(finalTasks),
+          customerType,
+          newCustomer,
+        })
+      );
 
-      if (modalTab === 'details' || modalTab === 'tasks') {
+      if (modalTab === "details" || modalTab === "tasks") {
         executeClose();
       } else {
-        setCustomAlert({ title: "Success", message: "Project updated successfully.", type: "success" });
+        setCustomAlert({
+          title: "Success",
+          message: "Project updated successfully.",
+          type: "success",
+        });
       }
     } catch (error: any) {
-      setCustomAlert({ title: "Error", message: error.message, type: "error" });
+      setCustomAlert({
+        title: "Error",
+        message: error.message,
+        type: "error",
+      });
     } finally {
       isSavingRef.current = false;
       setIsSaving(false);
@@ -525,145 +996,361 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
   };
 
   const handleGenerateInvoice = async () => {
-    if (!selectedProject) return;
-    if (formData.expected_amount <= 0) return setCustomAlert({ title: "Invalid Amount", message: "Expected Value must be greater than 0 to generate an invoice.", type: "error" });
+    if (!selectedProject || !showFinance) return;
+    if (formData.expected_amount <= 0)
+      return setCustomAlert({
+        title: "Invalid Amount",
+        message:
+          "Expected Value must be greater than 0 to generate an invoice.",
+        type: "error",
+      });
     setIsSaving(true);
     try {
-      const { data: existingInvoices, error: checkError } = await supabase.from('invoices').select('id').eq('project_id', selectedProject.id);
+      const { data: existingInvoices, error: checkError } = await supabase
+        .from("invoices")
+        .select("id")
+        .eq("project_id", selectedProject.id);
       if (checkError) throw checkError;
-      if (existingInvoices && existingInvoices.length > 0) return setCustomAlert({ title: "Duplicate Invoice", message: "An invoice has already been generated for this project.", type: "error" });
-      const invPayload = { company_id: selectedProject.company_id, customer_id: selectedProject.customer_id, project_id: selectedProject.id, invoice_number: `INV-${Math.floor(10000 + Math.random() * 90000)}`, issue_date: today, due_date: selectedProject.due_date || today, subtotal: formData.expected_amount, total_amount: formData.expected_amount, status: 'Pending' };
-      const { data: invData, error: invError } = await supabase.from('invoices').insert([invPayload]).select().single();
+      if (existingInvoices && existingInvoices.length > 0)
+        return setCustomAlert({
+          title: "Duplicate Invoice",
+          message: "An invoice has already been generated for this project.",
+          type: "error",
+        });
+      const invPayload = {
+        company_id: selectedProject.company_id,
+        customer_id: selectedProject.customer_id,
+        project_id: selectedProject.id,
+        invoice_number: `INV-${Math.floor(10000 + Math.random() * 90000)}`,
+        issue_date: today,
+        due_date: selectedProject.due_date || today,
+        subtotal: formData.expected_amount,
+        total_amount: formData.expected_amount,
+        status: "Pending",
+      };
+      const { data: invData, error: invError } = await supabase
+        .from("invoices")
+        .insert([invPayload])
+        .select()
+        .single();
       if (invError) throw new Error(invError.message);
       if (invData) {
-        const { error: itemError } = await supabase.from('invoice_items').insert([{ invoice_id: invData.id, description: `Project Milestone: ${selectedProject.name}`, quantity: 1, rate: formData.expected_amount, total: formData.expected_amount }]);
+        const { error: itemError } = await supabase
+          .from("invoice_items")
+          .insert([
+            {
+              invoice_id: invData.id,
+              description: `Project Milestone: ${selectedProject.name}`,
+              quantity: 1,
+              rate: formData.expected_amount,
+              total: formData.expected_amount,
+            },
+          ]);
         if (itemError) throw new Error(itemError.message);
       }
       await fetchAllData();
-      setCustomAlert({ title: "Invoice Generated", message: "Invoice generated and approved successfully!", type: "success" });
-      if (projectTab === 'pending_billing' && pendingBillingProjects.length <= 1) setProjectTab('all');
-    } catch (error: any) { setCustomAlert({ title: "Error", message: error.message, type: "error" }); } finally { setIsSaving(false); }
+      setCustomAlert({
+        title: "Invoice Generated",
+        message: "Invoice generated successfully.",
+        type: "success",
+      });
+      if (projectTab === "pending_billing" && pendingBillingProjects.length <= 1)
+        setProjectTab("all");
+    } catch (error: any) {
+      setCustomAlert({
+        title: "Error",
+        message: error.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleSaveAllocations = async () => {
-    if (!selectedProject) return;
+    if (!selectedProject || !showFinance) return;
     setIsSaving(true);
     try {
       for (const empId of Object.keys(allocationsForm)) {
-        const alloc = allocationsForm[parseInt(empId)];
-        const existing = projectAllocations.find(pa => pa.project_id?.toString() === selectedProject.id?.toString() && pa.employee_id?.toString() === empId.toString());
+        const alloc = allocationsForm[parseInt(empId, 10)];
+        const existing = projectAllocations.find(
+          (pa: any) =>
+            pa.project_id?.toString() === selectedProject.id?.toString() &&
+            pa.employee_id?.toString() === empId.toString()
+        );
         if (existing) {
-          const { error } = await supabase.from('project_allocations').update({ allocated_amount: alloc.allocated, incentive_amount: alloc.incentive }).eq('id', existing.id);
+          const { error } = await supabase
+            .from("project_allocations")
+            .update({
+              allocated_amount: alloc.allocated,
+              incentive_amount: alloc.incentive,
+            })
+            .eq("id", existing.id);
           if (error) throw new Error(error.message);
         } else {
-          const { error } = await supabase.from('project_allocations').insert([{ project_id: selectedProject.id, employee_id: parseInt(empId), allocated_amount: alloc.allocated, incentive_amount: alloc.incentive }]);
+          const { error } = await supabase.from("project_allocations").insert([
+            {
+              project_id: selectedProject.id,
+              employee_id: parseInt(empId, 10),
+              allocated_amount: alloc.allocated,
+              incentive_amount: alloc.incentive,
+            },
+          ]);
           if (error) throw new Error(error.message);
         }
       }
-      setCustomAlert({ title: "Allocations Saved", message: "Team allocations have been successfully updated.", type: "success" });
+      setCustomAlert({
+        title: "Allocations Saved",
+        message: "Team allocations have been successfully updated.",
+        type: "success",
+      });
       await fetchAllData();
-    } catch (error: any) { setCustomAlert({ title: "Error", message: error.message, type: "error" }); } finally { setIsSaving(false); }
+    } catch (error: any) {
+      setCustomAlert({
+        title: "Error",
+        message: error.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleRecordProjectPayment = async () => {
-    if (!paymentForm.employee_id || paymentForm.amount <= 0) return setCustomAlert({ title: "Invalid Input", message: "Select an employee and enter an amount greater than 0.", type: "error" });
+    if (!showFinance) return;
+    if (!paymentForm.employee_id || paymentForm.amount <= 0)
+      return setCustomAlert({
+        title: "Invalid Input",
+        message: "Select an employee and enter an amount greater than 0.",
+        type: "error",
+      });
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('salary_payments').insert([{
-        employee_id: parseInt(paymentForm.employee_id), company_id: selectedProject.company_id, project_id: selectedProject.id,
-        amount: paymentForm.amount, payment_type: paymentForm.payment_type, payment_date: today, payment_month: today.substring(0, 7), notes: paymentForm.notes
-      }]);
+      const { error } = await supabase.from("salary_payments").insert([
+        {
+          employee_id: parseInt(paymentForm.employee_id, 10),
+          company_id: selectedProject.company_id,
+          project_id: selectedProject.id,
+          amount: paymentForm.amount,
+          payment_type: paymentForm.payment_type,
+          payment_date: today,
+          payment_month: today.substring(0, 7),
+          notes: paymentForm.notes,
+        },
+      ]);
       if (error) throw new Error(error.message);
-      setPaymentForm({ employee_id: "", amount: 0, payment_type: "Advance", notes: "" });
-      setExpandedFinanceEmpId(parseInt(paymentForm.employee_id));
+      setPaymentForm({
+        employee_id: "",
+        amount: 0,
+        payment_type: "Advance",
+        notes: "",
+      });
+      setExpandedFinanceEmpId(parseInt(paymentForm.employee_id, 10));
       await fetchAllData();
-    } catch (error: any) { setCustomAlert({ title: "Error", message: error.message, type: "error" }); } finally { setIsSaving(false); }
+    } catch (error: any) {
+      setCustomAlert({
+        title: "Error",
+        message: error.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleAddExpense = async () => {
-    if (!selectedProject) return;
-    if (!newExpense.description.trim() || newExpense.amount <= 0) return setCustomAlert({ title: "Invalid Input", message: "Description and amount are required.", type: "error" });
+    if (!selectedProject || !showFinance) return;
+    if (!newExpense.description.trim() || newExpense.amount <= 0)
+      return setCustomAlert({
+        title: "Invalid Input",
+        message: "Description and amount are required.",
+        type: "error",
+      });
     setIsSaving(true);
     try {
-      const { data, error } = await supabase.from('expenses').insert([{
-        company_id: selectedProject.company_id, project_id: selectedProject.id, category: newExpense.category,
-        description: newExpense.description, amount: newExpense.amount, created_by: employeeId, expense_date: today, status: 'Completed'
-      }]).select().single();
+      const { data, error } = await supabase
+        .from("expenses")
+        .insert([
+          {
+            company_id: selectedProject.company_id,
+            project_id: selectedProject.id,
+            category: newExpense.category,
+            description: newExpense.description,
+            amount: newExpense.amount,
+            created_by: employeeId,
+            expense_date: today,
+            status: "Completed",
+          },
+        ])
+        .select()
+        .single();
       if (error) throw new Error(error.message);
       setProjectExpenses([data, ...projectExpenses]);
-      setNewExpense({ category: "Software & Tools", description: "", amount: 0 });
-    } catch (err: any) { setCustomAlert({ title: "Error", message: err.message, type: "error" }); } finally { setIsSaving(false); }
+      setNewExpense({
+        category: "Software & Tools",
+        description: "",
+        amount: 0,
+      });
+    } catch (err: any) {
+      setCustomAlert({
+        title: "Error",
+        message: err.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDeleteExpense = async (expenseId: number) => {
+    if (!isAdmin) return;
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('expenses').delete().eq('id', expenseId);
+      const { error } = await supabase
+        .from("expenses")
+        .delete()
+        .eq("id", expenseId);
       if (error) throw error;
-      setProjectExpenses(projectExpenses.filter(e => e.id !== expenseId));
-    } catch (err: any) { setCustomAlert({ title: "Error", message: err.message, type: "error" }); } finally { setIsSaving(false); }
+      setProjectExpenses(projectExpenses.filter((e) => e.id !== expenseId));
+    } catch (err: any) {
+      setCustomAlert({
+        title: "Error",
+        message: err.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDeleteProjectPayment = (paymentId: number) => {
+    if (!isAdmin) return;
     setConfirmAction({
       title: "Remove Payment",
-      message: "Are you sure you want to remove this payment record? This action cannot be undone.",
+      message:
+        "Are you sure you want to remove this payment record? This action cannot be undone.",
       action: async () => {
         setIsSaving(true);
         try {
-          const { error } = await supabase.from('salary_payments').delete().eq('id', paymentId);
+          const { error } = await supabase
+            .from("salary_payments")
+            .delete()
+            .eq("id", paymentId);
           if (error) throw new Error(error.message);
           await fetchAllData();
-        } catch (error: any) { setCustomAlert({ title: "Error", message: error.message, type: "error" }); } finally { setIsSaving(false); }
-      }
+        } catch (error: any) {
+          setCustomAlert({
+            title: "Error",
+            message: error.message,
+            type: "error",
+          });
+        } finally {
+          setIsSaving(false);
+        }
+      },
     });
   };
 
-  const handleUpdateProjectPayment = async (paymentId: number, empId: number) => {
-    if (editPaymentForm.amount <= 0) return;
+  const handleUpdateProjectPayment = async (paymentId: number, _empId: number) => {
+    if (!showFinance || editPaymentForm.amount <= 0) return;
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('salary_payments').update({ amount: editPaymentForm.amount, payment_type: editPaymentForm.payment_type }).eq('id', paymentId);
+      const { error } = await supabase
+        .from("salary_payments")
+        .update({
+          amount: editPaymentForm.amount,
+          payment_type: editPaymentForm.payment_type,
+        })
+        .eq("id", paymentId);
       if (error) throw new Error(error.message);
       setEditingPaymentId(null);
       await fetchAllData();
-    } catch (error: any) { setCustomAlert({ title: "Error", message: error.message, type: "error" }); } finally { setIsSaving(false); }
+    } catch (error: any) {
+      setCustomAlert({
+        title: "Error",
+        message: error.message,
+        type: "error",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleSaveMyReport = async () => {
     if (!selectedProject || !myReportText.trim()) return;
     setIsSaving(true);
     try {
-      const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === employeeId?.toString());
-      const newEntry = { id: crypto.randomUUID(), type: 'note', text: myReportText.trim(), timestamp: new Date().toISOString() };
-      const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
+      const existingReport = reports.find(
+        (r: any) =>
+          r.project_id?.toString() === selectedProject.id?.toString() &&
+          r.employee_id?.toString() === employeeId?.toString()
+      );
+      const newEntry = {
+        id: crypto.randomUUID(),
+        type: "note",
+        text: myReportText.trim(),
+        timestamp: new Date().toISOString(),
+      };
+      const currentEntries = Array.isArray(existingReport?.entries)
+        ? existingReport.entries
+        : [];
       const updatedEntries = [...currentEntries, newEntry];
 
       if (existingReport) {
-        const { error } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+        const { error } = await supabase
+          .from("project_reports")
+          .update({ entries: updatedEntries })
+          .eq("id", existingReport.id);
         if (error) throw new Error(error.message);
       } else {
-        const { error } = await supabase.from('project_reports').insert([{ project_id: selectedProject.id, employee_id: employeeId, entries: updatedEntries }]);
+        const { error } = await supabase.from("project_reports").insert([
+          {
+            project_id: selectedProject.id,
+            employee_id: employeeId,
+            entries: updatedEntries,
+          },
+        ]);
         if (error) throw new Error(error.message);
       }
 
       setMyReportText("");
       await fetchAllData();
-    } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
+    } catch (e: any) {
+      setCustomAlert({ title: "Error", message: e.message, type: "error" });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleEditUserEntry = async (entryId: string) => {
     if (!selectedProject || !editingEntryText.trim()) return;
     setIsSaving(true);
     try {
-      const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === employeeId?.toString());
+      const existingReport = reports.find(
+        (r: any) =>
+          r.project_id?.toString() === selectedProject.id?.toString() &&
+          r.employee_id?.toString() === employeeId?.toString()
+      );
       if (!existingReport) return;
-      const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
-      const updatedEntries = currentEntries.map((e: any) => e.id === entryId ? { ...e, text: editingEntryText.trim() } : e);
-      const { error } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+      const currentEntries = Array.isArray(existingReport?.entries)
+        ? existingReport.entries
+        : [];
+      const updatedEntries = currentEntries.map((e: any) =>
+        e.id === entryId ? { ...e, text: editingEntryText.trim() } : e
+      );
+      const { error } = await supabase
+        .from("project_reports")
+        .update({ entries: updatedEntries })
+        .eq("id", existingReport.id);
       if (error) throw new Error(error.message);
-      setEditingEntryId(null); setEditingEntryText(""); await fetchAllData();
-    } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
+      setEditingEntryId(null);
+      setEditingEntryText("");
+      await fetchAllData();
+    } catch (e: any) {
+      setCustomAlert({ title: "Error", message: e.message, type: "error" });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDeleteEntry = (empId: number, entryId: string) => {
@@ -673,29 +1360,80 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
       action: async () => {
         setIsSaving(true);
         try {
-          const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === empId?.toString());
+          const existingReport = reports.find(
+            (r: any) =>
+              r.project_id?.toString() === selectedProject.id?.toString() &&
+              r.employee_id?.toString() === empId?.toString()
+          );
           if (!existingReport) return;
-          const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
-          const updatedEntries = currentEntries.filter((e: any) => e.id !== entryId);
-          const { error } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+          const currentEntries = Array.isArray(existingReport?.entries)
+            ? existingReport.entries
+            : [];
+          const updatedEntries = currentEntries.filter(
+            (e: any) => e.id !== entryId
+          );
+          const { error } = await supabase
+            .from("project_reports")
+            .update({ entries: updatedEntries })
+            .eq("id", existingReport.id);
           if (error) throw new Error(error.message);
           await fetchAllData();
-        } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
-      }
+        } catch (e: any) {
+          setCustomAlert({
+            title: "Error",
+            message: e.message,
+            type: "error",
+          });
+        } finally {
+          setIsSaving(false);
+        }
+      },
     });
   };
 
-  const handleAdminReact = async (empId: number, entryId: string, status: string, customText: string = "") => {
+  const handleAdminReact = async (
+    empId: number,
+    entryId: string,
+    status: string,
+    customText: string = ""
+  ) => {
     setIsSaving(true);
     try {
-      const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === empId?.toString());
+      const existingReport = reports.find(
+        (r: any) =>
+          r.project_id?.toString() === selectedProject.id?.toString() &&
+          r.employee_id?.toString() === empId?.toString()
+      );
       if (!existingReport) return;
-      const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
-      const updatedEntries = currentEntries.map((e: any) => { if (e.id === entryId) return { ...e, reaction: { status, text: customText.trim(), timestamp: new Date().toISOString() } }; return e; });
-      const { error } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+      const currentEntries = Array.isArray(existingReport?.entries)
+        ? existingReport.entries
+        : [];
+      const updatedEntries = currentEntries.map((e: any) => {
+        if (e.id === entryId) {
+          return {
+            ...e,
+            reaction: {
+              status,
+              text: customText.trim(),
+              timestamp: new Date().toISOString(),
+            },
+          };
+        }
+        return e;
+      });
+      const { error } = await supabase
+        .from("project_reports")
+        .update({ entries: updatedEntries })
+        .eq("id", existingReport.id);
       if (error) throw new Error(error.message);
-      setReactionFormId(null); setReactionText(""); await fetchAllData();
-    } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
+      setReactionFormId(null);
+      setReactionText("");
+      await fetchAllData();
+    } catch (e: any) {
+      setCustomAlert({ title: "Error", message: e.message, type: "error" });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDeleteReaction = (empId: number, entryId: string) => {
@@ -705,84 +1443,159 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
       action: async () => {
         setIsSaving(true);
         try {
-          const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === empId?.toString());
+          const existingReport = reports.find(
+            (r: any) =>
+              r.project_id?.toString() === selectedProject.id?.toString() &&
+              r.employee_id?.toString() === empId?.toString()
+          );
           if (!existingReport) return;
-          const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
-          const updatedEntries = currentEntries.map((e: any) => { if (e.id === entryId) { const { reaction, ...rest } = e; return rest; } return e; });
-          const { error } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+          const currentEntries = Array.isArray(existingReport?.entries)
+            ? existingReport.entries
+            : [];
+          const updatedEntries = currentEntries.map((e: any) => {
+            if (e.id === entryId) {
+              const { reaction, ...rest } = e;
+              return rest;
+            }
+            return e;
+          });
+          const { error } = await supabase
+            .from("project_reports")
+            .update({ entries: updatedEntries })
+            .eq("id", existingReport.id);
           if (error) throw new Error(error.message);
           await fetchAllData();
-        } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
-      }
+        } catch (e: any) {
+          setCustomAlert({
+            title: "Error",
+            message: e.message,
+            type: "error",
+          });
+        } finally {
+          setIsSaving(false);
+        }
+      },
     });
   };
 
   const handleDeleteProject = () => {
+    if (!isAdmin || !selectedProject) return;
     setConfirmAction({
       title: "Delete Project",
       message: `Are you sure you want to delete "${selectedProject.name}"? This action cannot be undone.`,
       action: async () => {
         setIsSaving(true);
-        const { error } = await supabase.from('projects').delete().eq('id', selectedProject.id);
-        if (error) setCustomAlert({ title: "Error", message: error.message, type: "error" });
-        await fetchAllData(); executeClose(); setIsSaving(false);
-      }
+        const { error } = await supabase
+          .from("projects")
+          .delete()
+          .eq("id", selectedProject.id);
+        if (error)
+          setCustomAlert({
+            title: "Error",
+            message: error.message,
+            type: "error",
+          });
+        await fetchAllData();
+        executeClose();
+        setIsSaving(false);
+      },
     });
   };
 
   const handleAddTask = () => {
     if (!newTaskTitle.trim() || newTaskAssignee === "") return;
-    if (newTaskDeadline && formData.due_date && new Date(newTaskDeadline) > new Date(formData.due_date)) {
-      return setCustomAlert({ title: "Invalid Deadline", message: `Task deadline cannot exceed the project's main due date (${formData.due_date}).`, type: "error" });
+    if (
+      newTaskDeadline &&
+      formData.due_date &&
+      new Date(newTaskDeadline) > new Date(formData.due_date)
+    ) {
+      return setCustomAlert({
+        title: "Invalid Deadline",
+        message: `Task deadline cannot exceed the project's main due date (${formData.due_date}).`,
+        type: "error",
+      });
     }
-    setPendingTasks(prev => [
+    setPendingTasks((prev) => [
       ...prev,
       {
         tempId: crypto.randomUUID(),
         title: newTaskTitle.trim(),
         assignee_id: Number(newTaskAssignee),
         is_completed: false,
-        status: 'todo',
-        bucket: 'operations',
-        company_id: formData.company_id ? parseInt(formData.company_id, 10) : null,
+        status: "todo",
+        bucket: "operations",
+        company_id: formData.company_id
+          ? parseInt(formData.company_id, 10)
+          : null,
         created_by: employeeId || null,
-        deadline: newTaskDeadline || null
-      }
+        deadline: newTaskDeadline || null,
+      },
     ]);
-    setNewTaskTitle(""); setNewTaskAssignee(""); setNewTaskDeadline("");
+    setNewTaskTitle("");
+    setNewTaskAssignee("");
+    setNewTaskDeadline("");
   };
 
   const handleDeleteTask = (task: any) => {
     setConfirmAction({
       title: "Delete Task",
       message: `Are you sure you want to remove "${task.title}"?`,
-      action: () => { setPendingTasks(prev => prev.filter(t => t.id ? t.id !== task.id : t.tempId !== task.tempId)); }
+      action: () => {
+        setPendingTasks((prev) =>
+          prev.filter((t) =>
+            t.id ? t.id !== task.id : t.tempId !== task.tempId
+          )
+        );
+      },
     });
   };
 
   const handleSaveTaskEdit = (task: any) => {
-    if (!editTaskForm.title.trim() || !editTaskForm.assignee_id) return setCustomAlert({ title: "Missing Information", message: "Title and Assignee are required.", type: "error" });
-    setPendingTasks(prev => prev.map(t => (t.id ? t.id === task.id : t.tempId === task.tempId) ? {
-      ...t,
-      title: editTaskForm.title.trim(),
-      assignee_id: Number(editTaskForm.assignee_id),
-      deadline: editTaskForm.deadline || null
-    } : t));
+    if (!editTaskForm.title.trim() || !editTaskForm.assignee_id)
+      return setCustomAlert({
+        title: "Missing Information",
+        message: "Title and Assignee are required.",
+        type: "error",
+      });
+    setPendingTasks((prev) =>
+      prev.map((t) =>
+        (t.id ? t.id === task.id : t.tempId === task.tempId)
+          ? {
+              ...t,
+              title: editTaskForm.title.trim(),
+              assignee_id: Number(editTaskForm.assignee_id),
+              deadline: editTaskForm.deadline || null,
+            }
+          : t
+      )
+    );
     setEditingTaskKey(null);
   };
 
-  const handleAdminToggleTask = (task: any, index?: number) => {
-    if (isUserView && !isImpersonating) return;
-    setPendingTasks(prev => prev.map(t => (t.id ? t.id === task.id : t.tempId === task.tempId) ? {
-      ...t,
-      is_completed: !t.is_completed,
-      status: !t.is_completed ? 'approved' : 'todo'
-    } : t));
+  const handleAdminToggleTask = (task: any) => {
+    if (!canManageProjects) return;
+    setPendingTasks((prev) =>
+      prev.map((t) =>
+        (t.id ? t.id === task.id : t.tempId === task.tempId)
+          ? {
+              ...t,
+              is_completed: !t.is_completed,
+              status: !t.is_completed ? "approved" : "todo",
+            }
+          : t
+      )
+    );
   };
 
   const handleEmployeeUploadComplete = async () => {
     if (!taskToUpload || !selectedProject) return;
-    if (!uploadNote.trim()) return setCustomAlert({ title: "Missing Note", message: "Please provide a brief note detailing what you uploaded or updated.", type: "error" });
+    if (!uploadNote.trim())
+      return setCustomAlert({
+        title: "Missing Note",
+        message:
+          "Please provide a brief note detailing what you uploaded or updated.",
+        type: "error",
+      });
 
     setIsSaving(true);
     try {
@@ -791,59 +1604,101 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         formData.resource_links?.[0]?.url ||
         null;
 
-      if (taskToUpload.id !== 'general') {
+      if (taskToUpload.id !== "general") {
         const { error: taskError } = await supabase
-          .from('project_tasks')
+          .from("project_tasks")
           .update({
-            status: 'pending_review',
+            status: "pending_review",
             is_completed: false,
             proof_note: uploadNote.trim(),
             proof_link: proofLink,
-            revision_note: null,
           })
-          .eq('id', taskToUpload.id);
+          .eq("id", taskToUpload.id);
         if (taskError) throw new Error(taskError.message);
       }
 
-      const existingReport = reports.find(r => r.project_id?.toString() === selectedProject.id?.toString() && r.employee_id?.toString() === employeeId?.toString());
-      const newEntry = { id: crypto.randomUUID(), type: 'upload', task_title: taskToUpload.title, text: uploadNote.trim(), timestamp: new Date().toISOString() };
-      const currentEntries = Array.isArray(existingReport?.entries) ? existingReport.entries : [];
+      const existingReport = reports.find(
+        (r: any) =>
+          r.project_id?.toString() === selectedProject.id?.toString() &&
+          r.employee_id?.toString() === employeeId?.toString()
+      );
+      const newEntry = {
+        id: crypto.randomUUID(),
+        type: "upload",
+        task_title: taskToUpload.title,
+        text: uploadNote.trim(),
+        timestamp: new Date().toISOString(),
+      };
+      const currentEntries = Array.isArray(existingReport?.entries)
+        ? existingReport.entries
+        : [];
       const updatedEntries = [...currentEntries, newEntry];
 
       if (existingReport) {
-        const { error: reportError } = await supabase.from('project_reports').update({ entries: updatedEntries }).eq('id', existingReport.id);
+        const { error: reportError } = await supabase
+          .from("project_reports")
+          .update({ entries: updatedEntries })
+          .eq("id", existingReport.id);
         if (reportError) throw new Error(reportError.message);
       } else {
-        const { error: reportError } = await supabase.from('project_reports').insert([{ project_id: selectedProject.id, employee_id: employeeId, entries: updatedEntries }]);
+        const { error: reportError } = await supabase
+          .from("project_reports")
+          .insert([
+            {
+              project_id: selectedProject.id,
+              employee_id: employeeId,
+              entries: updatedEntries,
+            },
+          ]);
         if (reportError) throw new Error(reportError.message);
       }
 
-      if (taskToUpload.id !== 'general') {
-        setPendingTasks(prev => prev.map(t => t.id === taskToUpload.id ? {
-          ...t,
-          status: 'pending_review',
-          is_completed: false,
-          proof_note: uploadNote.trim(),
-          proof_link: proofLink,
-        } : t));
+      if (taskToUpload.id !== "general") {
+        setPendingTasks((prev) =>
+          prev.map((t) =>
+            t.id === taskToUpload.id
+              ? {
+                  ...t,
+                  status: "pending_review",
+                  is_completed: false,
+                  proof_note: uploadNote.trim(),
+                  proof_link: proofLink,
+                }
+              : t
+          )
+        );
       }
 
-      await fetchAllData(); setIsUploadModalOpen(false); setTaskToUpload(null); setUploadNote("");
-    } catch (e: any) { setCustomAlert({ title: "Error", message: e.message, type: "error" }); } finally { setIsSaving(false); }
+      await fetchAllData();
+      setIsUploadModalOpen(false);
+      setTaskToUpload(null);
+      setUploadNote("");
+    } catch (e: any) {
+      setCustomAlert({ title: "Error", message: e.message, type: "error" });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const getAvatar = (id: number) => employees.find(e => e.id?.toString() === id?.toString());
+  const getAvatar = (id: number) =>
+    employees.find((e: any) => e.id?.toString() === id?.toString());
 
-  // Non-mutating sort so pendingTasks state is never altered during render
-  const displayTasks = selectedProject ? sortTasksConsistent(pendingTasks) : pendingTasks;
+  const displayTasks = selectedProject
+    ? sortTasksConsistent(pendingTasks)
+    : pendingTasks;
 
   const getStatusStyle = (status: string) => {
-    switch(status) {
-      case 'Planning': return 'bg-slate-100 text-slate-700 border-slate-200';
-      case 'In Progress': return 'bg-blue-50 text-blue-700 border-blue-200';
-      case 'Review': return 'bg-amber-50 text-amber-700 border-amber-200';
-      case 'Completed': return 'bg-green-50 text-green-700 border-green-200';
-      default: return 'bg-slate-50 text-slate-700 border-slate-200';
+    switch (status) {
+      case "Planning":
+        return "bg-slate-100 text-slate-700 border-slate-200";
+      case "In Progress":
+        return "bg-blue-50 text-blue-700 border-blue-200";
+      case "Review":
+        return "bg-amber-50 text-amber-700 border-amber-200";
+      case "Completed":
+        return "bg-green-50 text-green-700 border-green-200";
+      default:
+        return "bg-slate-50 text-slate-700 border-slate-200";
     }
   };
 
@@ -854,65 +1709,195 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
     const diffTime = due.getTime() - now.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-    if (diffDays < 0) return { label: 'Overdue', style: 'text-red-600 bg-red-50 border-red-200', icon: AlertCircle, dot: 'bg-red-500' };
-    if (diffDays === 0) return { label: 'Due Today', style: 'text-amber-600 bg-amber-50 border-amber-200', icon: Clock, dot: 'bg-amber-500' };
-    if (diffDays <= 7) return { label: `Due in ${diffDays}d`, style: 'text-green-600 bg-green-50 border-green-200', icon: Clock, dot: 'bg-green-500' };
-    return { label: `Due in ${diffDays}d`, style: 'text-slate-600 bg-slate-50 border-slate-200', icon: Calendar, dot: 'bg-slate-400' };
+    if (diffDays < 0)
+      return {
+        label: "Overdue",
+        style: "text-red-600 bg-red-50 border-red-200",
+        icon: AlertCircle,
+        dot: "bg-red-500",
+      };
+    if (diffDays === 0)
+      return {
+        label: "Due Today",
+        style: "text-amber-600 bg-amber-50 border-amber-200",
+        icon: Clock,
+        dot: "bg-amber-500",
+      };
+    if (diffDays <= 7)
+      return {
+        label: `Due in ${diffDays}d`,
+        style: "text-green-600 bg-green-50 border-green-200",
+        icon: Clock,
+        dot: "bg-green-500",
+      };
+    return {
+      label: `Due in ${diffDays}d`,
+      style: "text-slate-600 bg-slate-50 border-slate-200",
+      icon: Calendar,
+      dot: "bg-slate-400",
+    };
   };
 
   const getReactionVisuals = (status: string) => {
-    switch(status) {
-      case 'Approved': return { bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200', icon: ThumbsUp };
-      case 'Rejected': return { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', icon: ThumbsDown };
-      case 'Reviewed': return { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', icon: Eye };
-      default: return { bg: 'bg-slate-50', text: 'text-slate-700', border: 'border-slate-200', icon: MessageCircle };
+    switch (status) {
+      case "Approved":
+        return {
+          bg: "bg-green-50",
+          text: "text-green-700",
+          border: "border-green-200",
+          icon: ThumbsUp,
+        };
+      case "Rejected":
+        return {
+          bg: "bg-red-50",
+          text: "text-red-700",
+          border: "border-red-200",
+          icon: ThumbsDown,
+        };
+      case "Reviewed":
+        return {
+          bg: "bg-blue-50",
+          text: "text-blue-700",
+          border: "border-blue-200",
+          icon: Eye,
+        };
+      default:
+        return {
+          bg: "bg-slate-50",
+          text: "text-slate-700",
+          border: "border-slate-200",
+          icon: MessageCircle,
+        };
     }
   };
 
-  const userAllocation = selectedProject ? projectAllocations.find(pa => pa.project_id?.toString() === selectedProject.id?.toString() && pa.employee_id?.toString() === employeeId?.toString()) : null;
-  const userProjectPayments = selectedProject ? salaryPayments.filter(sp => sp.project_id?.toString() === selectedProject.id?.toString() && sp.employee_id?.toString() === employeeId?.toString()) : [];
-  const userTotalEarned = userProjectPayments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
-  const userTotalAllocated = (userAllocation?.allocated_amount || 0) + (userAllocation?.incentive_amount || 0);
+  const userAllocation = selectedProject
+    ? projectAllocations.find(
+        (pa: any) =>
+          pa.project_id?.toString() === selectedProject.id?.toString() &&
+          pa.employee_id?.toString() === employeeId?.toString()
+      )
+    : null;
+  const userProjectPayments = selectedProject
+    ? salaryPayments.filter(
+        (sp: any) =>
+          sp.project_id?.toString() === selectedProject.id?.toString() &&
+          sp.employee_id?.toString() === employeeId?.toString()
+      )
+    : [];
+  const userTotalEarned = userProjectPayments.reduce(
+    (sum: number, p: any) => sum + parseFloat(p.amount),
+    0
+  );
+  const userTotalAllocated =
+    (userAllocation?.allocated_amount || 0) +
+    (userAllocation?.incentive_amount || 0);
   const userBalanceDue = Math.max(0, userTotalAllocated - userTotalEarned);
 
-  const totalOpEx = projectExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
-  const totalAllocations = Object.values(allocationsForm).reduce((acc: any, val: any) => acc + Number(val.allocated) + Number(val.incentive), 0);
+  const totalOpEx = projectExpenses.reduce(
+    (sum, e) => sum + Number(e.amount),
+    0
+  );
+  const totalAllocations = Object.values(allocationsForm).reduce(
+    (acc: any, val: any) =>
+      acc + Number(val.allocated) + Number(val.incentive),
+    0
+  );
   const totalCosts = totalOpEx + totalAllocations;
   const grossMargin = formData.expected_amount - totalCosts;
-  const marginPercent = formData.expected_amount > 0 ? Math.round((grossMargin / formData.expected_amount) * 100) : 0;
+  const marginPercent =
+    formData.expected_amount > 0
+      ? Math.round((grossMargin / formData.expected_amount) * 100)
+      : 0;
 
-  const hasAllocationChanges = selectedProject && (Array.isArray(formData.assignee_ids) ? formData.assignee_ids : []).some(empId => {
-    const formAlloc = allocationsForm[empId] || { allocated: 0, incentive: 0 };
-    const originalAlloc = projectAllocations.find(pa => pa.project_id?.toString() === selectedProject.id?.toString() && pa.employee_id?.toString() === empId.toString());
-    return Number(formAlloc.allocated) !== Number(originalAlloc?.allocated_amount || 0) || Number(formAlloc.incentive) !== Number(originalAlloc?.incentive_amount || 0);
+  const hasAllocationChanges =
+    selectedProject &&
+    (Array.isArray(formData.assignee_ids) ? formData.assignee_ids : []).some(
+      (empId) => {
+        const formAlloc = allocationsForm[empId] || {
+          allocated: 0,
+          incentive: 0,
+        };
+        const originalAlloc = projectAllocations.find(
+          (pa: any) =>
+            pa.project_id?.toString() === selectedProject.id?.toString() &&
+            pa.employee_id?.toString() === empId.toString()
+        );
+        return (
+          Number(formAlloc.allocated) !==
+            Number(originalAlloc?.allocated_amount || 0) ||
+          Number(formAlloc.incentive) !==
+            Number(originalAlloc?.incentive_amount || 0)
+        );
+      }
+    );
+
+  const allRelevantProjects = projects.filter((p: any) => {
+    if (!p.name || p.is_archived) return false;
+    if (isGlobalAdmin)
+      return (
+        filterCompanyId === "all" ||
+        p.company_id?.toString() === filterCompanyId
+      );
+    const inScope = scopeCompanyIds.includes(Number(p.company_id));
+    const isAssigned =
+      canManageProjects ||
+      (Array.isArray(p.assignee_ids) ? p.assignee_ids : []).includes(
+        employeeId
+      );
+    return inScope && isAssigned;
   });
 
-  const allRelevantProjects = projects.filter(p => {
-    if (!p.name) return false;
-    if (isGlobalAdmin) return filterCompanyId === "all" || p.company_id?.toString() === filterCompanyId;
-    const isAssigned = isHead || (Array.isArray(p.assignee_ids) ? p.assignee_ids : []).includes(employeeId);
-    return isAssigned && p.company_id?.toString() === currentCompanyId?.toString();
-  });
-
-  const activeProjectsCount = allRelevantProjects.filter(p => p.status !== 'Completed').length;
-  const completedProjectsCount = allRelevantProjects.filter(p => p.status === 'Completed').length;
-  const overdueProjectsCount = allRelevantProjects.filter(p => {
-    if (p.status === 'Completed' || !p.due_date) return false;
+  const activeProjectsCount = allRelevantProjects.filter(
+    (p: any) => p.status !== "Completed"
+  ).length;
+  const completedProjectsCount = allRelevantProjects.filter(
+    (p: any) => p.status === "Completed"
+  ).length;
+  const overdueProjectsCount = allRelevantProjects.filter((p: any) => {
+    if (p.status === "Completed" || !p.due_date) return false;
     return new Date(p.due_date).getTime() < new Date(today).getTime();
   }).length;
-  const totalTasksCount = tasks.filter((t: any) => allRelevantProjects.some(p => p.id?.toString() === t.project_id?.toString())).length;
+  const totalTasksCount = tasks.filter((t: any) =>
+    allRelevantProjects.some(
+      (p: any) => p.id?.toString() === t.project_id?.toString()
+    )
+  ).length;
+
+  if (isMarketing) {
+    return (
+      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">
+          Projects Access Restricted
+        </h2>
+        <p className="mt-2 text-sm text-slate-500">
+          Central Marketing accounts have access to Leads & Ad ROI only.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <>
       <div className="max-w-[1200px] mx-auto space-y-8 animate-in fade-in duration-700 pb-12 relative z-0 print:p-0 print:m-0">
-
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 print:hidden">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Projects Workspace</h1>
-            <p className="text-sm font-medium text-slate-500 mt-1">Manage project assignments, timelines, and budgets efficiently.</p>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+              Projects Workspace
+            </h1>
+            <p className="text-sm font-medium text-slate-500 mt-1">
+              Manage project assignments, timelines, and budgets efficiently.
+            </p>
           </div>
-          {(role === 'admin' || role === 'head') && (
-            <button type="button" onClick={openNewProject} className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm px-6 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center shrink-0">
+          {canManageProjects && (
+            <button
+              type="button"
+              onClick={openNewProject}
+              className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm px-6 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center shrink-0"
+            >
               <Plus className="h-4 w-4 mr-2" /> New Project
             </button>
           )}
@@ -924,8 +1909,12 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               <Layers className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">{activeProjectsCount}</p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">Active Projects</p>
+              <p className="text-2xl font-bold text-slate-900 leading-none">
+                {activeProjectsCount}
+              </p>
+              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+                Active Projects
+              </p>
             </div>
           </div>
           <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
@@ -934,8 +1923,12 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               <AlertCircle className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">{overdueProjectsCount}</p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">Overdue</p>
+              <p className="text-2xl font-bold text-slate-900 leading-none">
+                {overdueProjectsCount}
+              </p>
+              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+                Overdue
+              </p>
             </div>
           </div>
           <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
@@ -944,8 +1937,12 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               <ListTodo className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">{totalTasksCount}</p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">Total Tasks</p>
+              <p className="text-2xl font-bold text-slate-900 leading-none">
+                {totalTasksCount}
+              </p>
+              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+                Total Tasks
+              </p>
             </div>
           </div>
           <div className="hidden sm:block w-px h-12 bg-slate-200 shrink-0"></div>
@@ -954,22 +1951,49 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               <CheckCircle2 className="h-6 w-6" />
             </div>
             <div>
-              <p className="text-2xl font-bold text-slate-900 leading-none">{completedProjectsCount}</p>
-              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">Completed</p>
+              <p className="text-2xl font-bold text-slate-900 leading-none">
+                {completedProjectsCount}
+              </p>
+              <p className="text-xs font-medium text-slate-500 mt-1 uppercase tracking-wider">
+                Completed
+              </p>
             </div>
           </div>
         </div>
 
         <div className="flex gap-4 border-b border-slate-200 overflow-x-auto max-sm:[&::-webkit-scrollbar]:hidden print:hidden">
-           <button onClick={() => setProjectTab('all')} className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap ${projectTab === 'all' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-             All Workflows
-           </button>
-           {(isGlobalAdmin || showFinance) && pendingBillingProjects.length > 0 && (
-             <button onClick={() => setProjectTab('pending_billing')} className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${projectTab === 'pending_billing' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-               Awaiting Billing
-               <span className={`px-2 py-0.5 rounded text-xs font-bold ${projectTab === 'pending_billing' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{pendingBillingProjects.length}</span>
-             </button>
-           )}
+          <button
+            onClick={() => setProjectTab("all")}
+            className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap ${
+              projectTab === "all"
+                ? "border-blue-600 text-blue-700"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            All Workflows
+          </button>
+          {(isAdmin || (isHead && allowedFinanceCompanyIds.length > 0)) &&
+            pendingBillingProjects.length > 0 && (
+              <button
+                onClick={() => setProjectTab("pending_billing")}
+                className={`pb-3 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2 ${
+                  projectTab === "pending_billing"
+                    ? "border-amber-500 text-amber-700"
+                    : "border-transparent text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                Awaiting Billing
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-bold ${
+                    projectTab === "pending_billing"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {pendingBillingProjects.length}
+                </span>
+              </button>
+            )}
         </div>
 
         <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center gap-3 print:hidden">
@@ -979,7 +2003,10 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               type="text"
               placeholder="Search projects by name, client or team..."
               value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full h-10 pl-9 pr-4 rounded-lg border border-slate-200 text-sm font-medium outline-none bg-slate-50 focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 placeholder:text-slate-400 text-slate-900 transition-colors"
             />
           </div>
@@ -989,24 +2016,30 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value as any)}
               className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors appearance-none"
-              style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', backgroundSize: '14px' }}
             >
-               <option value="newest">Newest First</option>
-               <option value="due_date_asc">Due Date (Earliest)</option>
-               <option value="due_date_desc">Due Date (Latest)</option>
+              <option value="newest">Newest First</option>
+              <option value="due_date_asc">Due Date (Earliest)</option>
+              <option value="due_date_desc">Due Date (Latest)</option>
             </select>
           </div>
 
-          {role === 'admin' && !activeWorkspace && (
+          {isGlobalAdmin && (
             <div className="w-full sm:w-60 shrink-0">
               <select
                 value={filterCompanyId}
-                onChange={(e) => { setFilterCompanyId(e.target.value); setCurrentPage(1); }}
+                onChange={(e) => {
+                  setFilterCompanyId(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors appearance-none"
-                style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', backgroundSize: '14px' }}
               >
                 <option value="all">Global (All Subsidiaries)</option>
-                {companies.map(c => <option key={c.id} value={c.id.toString()}>{c.name}</option>)}
+                {companies.map((c: any) => (
+                  <option key={c.id} value={c.id.toString()}>
+                    {c.name}
+                    {c.status === "on_hold" ? " (On Hold)" : ""}
+                  </option>
+                ))}
               </select>
             </div>
           )}
@@ -1014,29 +2047,43 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           <div className="w-full sm:w-48 shrink-0">
             <select
               value={filterStatus}
-              onChange={(e) => { setFilterStatus(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => {
+                setFilterStatus(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full h-10 rounded-lg bg-slate-50 border border-slate-200 px-3 text-sm font-medium text-slate-700 outline-none cursor-pointer appearance-none hover:bg-white focus:bg-white focus:border-blue-300 focus:ring-2 focus:ring-blue-100 transition-colors"
-              style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2364748b%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 12px center', backgroundSize: '14px' }}
             >
-               <option value="All">All Statuses</option>
-               {STATUS_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+              <option value="All">All Statuses</option>
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
             </select>
           </div>
 
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg shrink-0">
             <button
               type="button"
-              onClick={() => setLayoutView('grid')}
+              onClick={() => setLayoutView("grid")}
               title="Grid View"
-              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${layoutView === 'grid' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${
+                layoutView === "grid"
+                  ? "bg-white text-blue-600 shadow-sm"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
             >
               <LayoutGrid className="h-4 w-4" />
             </button>
             <button
               type="button"
-              onClick={() => setLayoutView('list')}
+              onClick={() => setLayoutView("list")}
               title="List View"
-              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${layoutView === 'list' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              className={`h-8 w-8 rounded flex items-center justify-center transition-all ${
+                layoutView === "list"
+                  ? "bg-white text-blue-600 shadow-sm"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
             >
               <List className="h-4 w-4" />
             </button>
@@ -1044,116 +2091,201 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         </div>
 
         <ProjectList
-           visibleProjects={visibleProjects}
-           paginatedProjects={paginatedProjects}
-           layoutView={layoutView}
-           projectTab={projectTab}
-           currentPage={currentPage}
-           totalPages={totalPages}
-           itemsPerPage={itemsPerPage}
-           setCurrentPage={setCurrentPage}
-           handleProjectClick={handleProjectClick}
-           isGlobalAdmin={isGlobalAdmin}
-           companies={companies}
-           customers={customers}
-           tasks={tasks}
-           showFinance={showFinance}
-           getAvatar={getAvatar}
-           getStatusStyle={getStatusStyle}
-           getDueDateStatus={getDueDateStatus}
-           today={today}
+          visibleProjects={visibleProjects}
+          paginatedProjects={paginatedProjects}
+          layoutView={layoutView}
+          projectTab={projectTab}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          itemsPerPage={itemsPerPage}
+          setCurrentPage={setCurrentPage}
+          handleProjectClick={handleProjectClick}
+          isGlobalAdmin={isGlobalAdmin}
+          companies={companies}
+          customers={customers}
+          tasks={tasks}
+          showFinance={
+            isAdmin || (isHead && allowedFinanceCompanyIds.length > 0)
+          }
+          getAvatar={getAvatar}
+          getStatusStyle={getStatusStyle}
+          getDueDateStatus={getDueDateStatus}
+          today={today}
         />
 
         {isPrintingPayslip && selectedProject && isUserView && (
           <div className="absolute inset-0 bg-white z-[100] p-10 print:block hidden">
             <div className="text-center mb-10 pb-6 border-b border-slate-200">
-              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Project Payment Remittance</h1>
-              <p className="text-sm font-semibold text-slate-500 mt-2 uppercase tracking-widest">{selectedProject.name}</p>
+              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+                Project Payment Remittance
+              </h1>
+              <p className="text-sm font-semibold text-slate-500 mt-2 uppercase tracking-widest">
+                {selectedProject.name}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-10 mb-10 text-sm">
-               <div>
-                 <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">Prepared For</p>
-                 <p className="font-bold text-slate-900 text-lg">{getAvatar(employeeId)?.name}</p>
-                 <p className="text-slate-600 font-medium">{getAvatar(employeeId)?.role}</p>
-               </div>
-               <div className="text-right">
-                 <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">Date Issued</p>
-                 <p className="font-bold text-slate-900">{new Date().toLocaleDateString()}</p>
-               </div>
+              <div>
+                <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">
+                  Prepared For
+                </p>
+                <p className="font-bold text-slate-900 text-lg">
+                  {getAvatar(employeeId)?.name}
+                </p>
+                <p className="text-slate-600 font-medium">
+                  {getAvatar(employeeId)?.role}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-slate-500 font-semibold uppercase tracking-widest text-xs mb-1">
+                  Date Issued
+                </p>
+                <p className="font-bold text-slate-900">
+                  {new Date().toLocaleDateString()}
+                </p>
+              </div>
             </div>
 
             <div className="border border-slate-200 rounded-xl overflow-hidden mb-10">
-               <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between font-semibold text-slate-900 text-xs uppercase tracking-widest">
-                 <span>Compensation Breakdown</span>
-                 <span>Amount</span>
-               </div>
-               <div className="px-6 py-5 flex justify-between border-b border-slate-200">
-                  <span className="font-medium text-slate-700">Project Allocation</span>
-                  <span className="font-semibold">₹{(userAllocation?.allocated_amount || 0).toLocaleString()}</span>
-               </div>
-               <div className="px-6 py-5 flex justify-between border-b border-slate-200">
-                  <span className="font-medium text-slate-700">Performance Incentive</span>
-                  <span className="font-semibold text-slate-700">+ ₹{(userAllocation?.incentive_amount || 0).toLocaleString()}</span>
-               </div>
-               <div className="px-6 py-5 bg-slate-50 flex justify-between">
-                  <span className="font-bold text-slate-900 text-lg">Total Earnings</span>
-                  <span className="font-bold text-slate-900 text-lg">₹{userTotalAllocated.toLocaleString()}</span>
-               </div>
+              <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between font-semibold text-slate-900 text-xs uppercase tracking-widest">
+                <span>Compensation Breakdown</span>
+                <span>Amount</span>
+              </div>
+              <div className="px-6 py-5 flex justify-between border-b border-slate-200">
+                <span className="font-medium text-slate-700">
+                  Project Allocation
+                </span>
+                <span className="font-semibold">
+                  ₹{(userAllocation?.allocated_amount || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="px-6 py-5 flex justify-between border-b border-slate-200">
+                <span className="font-medium text-slate-700">
+                  Performance Incentive
+                </span>
+                <span className="font-semibold text-slate-700">
+                  + ₹{(userAllocation?.incentive_amount || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="px-6 py-5 bg-slate-50 flex justify-between">
+                <span className="font-bold text-slate-900 text-lg">
+                  Total Earnings
+                </span>
+                <span className="font-bold text-slate-900 text-lg">
+                  ₹{userTotalAllocated.toLocaleString()}
+                </span>
+              </div>
             </div>
 
             <div className="mb-10">
-               <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-4">Payment History</h3>
-               {userProjectPayments.length === 0 ? <p className="text-sm italic text-slate-500">No payments disbursed yet.</p> : (
-                 <div className="space-y-2">
-                   {userProjectPayments.map(p => (
-                     <div key={p.id} className="flex justify-between items-center border-b border-slate-100 pb-2 text-sm">
-                        <span className="text-slate-600">{new Date(p.payment_date).toLocaleDateString()} - {p.payment_type}</span>
-                        <span className="font-semibold text-slate-900">₹{parseFloat(p.amount).toLocaleString()}</span>
-                     </div>
-                   ))}
-                 </div>
-               )}
+              <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-4">
+                Payment History
+              </h3>
+              {userProjectPayments.length === 0 ? (
+                <p className="text-sm italic text-slate-500">
+                  No payments disbursed yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {userProjectPayments.map((p: any) => (
+                    <div
+                      key={p.id}
+                      className="flex justify-between items-center border-b border-slate-100 pb-2 text-sm"
+                    >
+                      <span className="text-slate-600">
+                        {new Date(p.payment_date).toLocaleDateString()} -{" "}
+                        {p.payment_type}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        ₹{parseFloat(p.amount).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end pt-6 border-t border-slate-200">
-               <div className="text-right">
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-1">Current Balance Due</p>
-                  <p className="text-2xl font-bold text-slate-900">₹{userBalanceDue.toLocaleString()}</p>
-               </div>
+              <div className="text-right">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-1">
+                  Current Balance Due
+                </p>
+                <p className="text-2xl font-bold text-slate-900">
+                  ₹{userBalanceDue.toLocaleString()}
+                </p>
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* ADMIN/USER WORKSPACE PORTAL */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {roleSelectProject && (
-             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10000] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-               <motion.div initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }} className="bg-white rounded-xl p-8 w-full max-w-sm shadow-2xl flex flex-col border border-slate-200">
-                  <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center mb-6 border border-blue-100"><Layers className="h-6 w-6" /></div>
-                  <h3 className="text-xl font-bold text-slate-900 mb-2">Open Workspace As</h3>
-                  <p className="text-sm font-medium text-slate-500 mb-8">You are assigned to tasks on <strong className="text-slate-800">{roleSelectProject.name}</strong>. How would you like to view it?</p>
+      {/* ROLE SELECT PORTAL */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {roleSelectProject && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10000] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 20 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 20 }}
+                  className="bg-white rounded-xl p-8 w-full max-w-sm shadow-2xl flex flex-col border border-slate-200"
+                >
+                  <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center mb-6 border border-blue-100">
+                    <Layers className="h-6 w-6" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                    Open Workspace As
+                  </h3>
+                  <p className="text-sm font-medium text-slate-500 mb-8">
+                    You are assigned to tasks on{" "}
+                    <strong className="text-slate-800">
+                      {roleSelectProject.name}
+                    </strong>
+                    . How would you like to view it?
+                  </p>
 
                   <div className="space-y-3">
-                    <button type="button" onClick={() => openProjectDetails(roleSelectProject, 'admin')} className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm">
-                       Manage Workspace (Admin)
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openProjectDetails(roleSelectProject, "admin")
+                      }
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      Manage Workspace
                     </button>
-                    <button type="button" onClick={() => openProjectDetails(roleSelectProject, 'user')} className="w-full bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2">
-                       My Tasks (User)
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openProjectDetails(roleSelectProject, "user")
+                      }
+                      className="w-full bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 rounded-md py-3 text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+                    >
+                      My Tasks
                     </button>
                   </div>
 
-                  <button type="button" onClick={() => setRoleSelectProject(null)} className="mt-6 w-full text-slate-500 hover:text-slate-800 font-semibold text-sm transition-colors">Cancel</button>
-               </motion.div>
-             </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+                  <button
+                    type="button"
+                    onClick={() => setRoleSelectProject(null)}
+                    className="mt-6 w-full text-slate-500 hover:text-slate-800 font-semibold text-sm transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
-      {/* MAIN PROJECT CREATION / MANAGEMENT MODAL - EXTRACTED SHELL */}
+      {/* MAIN PROJECT CREATION / MANAGEMENT MODAL */}
       <EditProjectDrawer
         isModalOpen={isModalOpen}
         isInstantOpen={isInstantOpen}
@@ -1166,14 +2298,13 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
         modalTab={modalTab}
         setModalTab={setModalTab as any}
         showFinance={showFinance}
-        handleDeleteProject={handleDeleteProject}
+        handleDeleteProject={isAdmin ? handleDeleteProject : undefined}
         isSaving={isSaving}
         hasUnsavedChanges={hasUnsavedChanges}
         handleSaveProject={handleSaveProject}
         getStatusStyle={getStatusStyle}
       >
-        {/* DETAILS TAB */}
-        {modalTab === 'details' && (
+        {modalTab === "details" && (
           <DetailsTab
             isUserView={isUserView}
             isAdminView={isAdminView}
@@ -1186,7 +2317,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
             availableCustomers={availableCustomers}
             newCustomer={newCustomer}
             setNewCustomer={setNewCustomer}
-            companies={companies}
+            companies={selectableCompanies}
             showFinance={showFinance}
             selectedProject={selectedProject}
             invoices={invoices}
@@ -1203,8 +2334,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           />
         )}
 
-        {/* TEAM TAB */}
-        {modalTab === 'team' && (
+        {modalTab === "team" && (
           <TeamTab
             availableEmployees={availableEmployees}
             formData={formData}
@@ -1212,8 +2342,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           />
         )}
 
-        {/* TASKS TAB */}
-        {modalTab === 'tasks' && (
+        {modalTab === "tasks" && (
           <TasksTab
             isAdminView={isAdminView}
             isUserView={isUserView}
@@ -1241,8 +2370,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           />
         )}
 
-        {/* PROGRESS / TIMELINE TAB */}
-        {modalTab === 'progress' && (
+        {modalTab === "progress" && (
           <ProgressTab
             isAdminView={isAdminView}
             isUserView={isUserView}
@@ -1273,8 +2401,7 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
           />
         )}
 
-        {/* OPEX TAB */}
-        {showFinance && modalTab === 'opex' && (
+        {showFinance && modalTab === "opex" && (
           <OpexTab
             totalOpEx={totalOpEx}
             newExpense={newExpense}
@@ -1283,12 +2410,11 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
             isSaving={isSaving}
             selectedProject={selectedProject}
             projectExpenses={projectExpenses}
-            handleDeleteExpense={handleDeleteExpense}
+            handleDeleteExpense={isAdmin ? handleDeleteExpense : undefined}
           />
         )}
 
-        {/* FINANCE TAB */}
-        {showFinance && modalTab === 'finance' && (
+        {showFinance && modalTab === "finance" && (
           <FinanceTab
             formData={formData}
             selectedProject={selectedProject}
@@ -1315,289 +2441,686 @@ export default function StandardProjects({ autoOpenProjectId, forcedCompanyId, o
             editPaymentForm={editPaymentForm}
             setEditPaymentForm={setEditPaymentForm}
             handleUpdateProjectPayment={handleUpdateProjectPayment}
-            handleDeleteProjectPayment={handleDeleteProjectPayment}
+            handleDeleteProjectPayment={
+              isAdmin ? handleDeleteProjectPayment : undefined
+            }
           />
         )}
       </EditProjectDrawer>
 
       {/* TIMELINE MODAL */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {timelineModalEmpId && isAdminView && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10005] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-              <motion.div initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }} className="bg-slate-50 rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
-
-                 <div className="px-6 py-5 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {timelineModalEmpId && isAdminView && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10005] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 20 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 20 }}
+                  className="bg-slate-50 rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-slate-200"
+                >
+                  <div className="px-6 py-5 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-4">
-                       <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-sm font-bold text-slate-600 overflow-hidden border border-slate-200">
-                          {getAvatar(timelineModalEmpId)?.profile_image_url ? <img src={getAvatar(timelineModalEmpId)?.profile_image_url} alt="" className="h-full w-full object-cover" /> : (getAvatar(timelineModalEmpId)?.name || 'U').charAt(0).toUpperCase()}
-                       </div>
-                       <div>
-                         <h3 className="text-lg font-bold text-slate-900 leading-none">{getAvatar(timelineModalEmpId)?.name || "Unknown User"}</h3>
-                         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-1">Timeline & Updates</p>
-                       </div>
+                      <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-sm font-bold text-slate-600 overflow-hidden border border-slate-200">
+                        {getAvatar(timelineModalEmpId)?.profile_image_url ? (
+                          <img
+                            src={getAvatar(timelineModalEmpId)?.profile_image_url}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          (getAvatar(timelineModalEmpId)?.name || "U")
+                            .charAt(0)
+                            .toUpperCase()
+                        )}
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-slate-900 leading-none">
+                          {getAvatar(timelineModalEmpId)?.name || "Unknown User"}
+                        </h3>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-1">
+                          Timeline & Updates
+                        </p>
+                      </div>
                     </div>
-                    <button type="button" onClick={() => {setTimelineModalEmpId(null); setReactionFormId(null);}} className="h-8 w-8 bg-slate-100 hover:bg-slate-200 rounded text-slate-500 transition-colors flex justify-center items-center"><X className="h-4 w-4" /></button>
-                 </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTimelineModalEmpId(null);
+                        setReactionFormId(null);
+                      }}
+                      className="h-8 w-8 bg-slate-100 hover:bg-slate-200 rounded text-slate-500 transition-colors flex justify-center items-center"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
 
-                 <div className="flex-1 overflow-y-auto p-6 space-y-8">
-
+                  <div className="flex-1 overflow-y-auto p-6 space-y-8">
                     <div>
-                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2"><ListTodo className="h-4 w-4" /> Assigned Tasks</h4>
-                      {displayTasks.filter(t => t.assignee_id?.toString() === timelineModalEmpId?.toString()).length === 0 ? (
-                         <p className="text-sm text-slate-500 italic">No tasks assigned to this member.</p>
+                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <ListTodo className="h-4 w-4" /> Assigned Tasks
+                      </h4>
+                      {displayTasks.filter(
+                        (t) =>
+                          t.assignee_id?.toString() ===
+                          timelineModalEmpId?.toString()
+                      ).length === 0 ? (
+                        <p className="text-sm text-slate-500 italic">
+                          No tasks assigned to this member.
+                        </p>
                       ) : (
-                         <div className="space-y-3">
-                           {displayTasks.filter(t => t.assignee_id?.toString() === timelineModalEmpId?.toString()).map((task, idx) => {
-                             const taskKey = task.id || task.tempId || idx;
-                             return (
-                               <div key={taskKey} className="flex items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm transition-all hover:border-slate-300">
-                                  <button type="button" onClick={() => handleAdminToggleTask(task)} className={`h-5 w-5 rounded flex items-center justify-center transition-colors cursor-pointer border ${task.is_completed ? 'bg-green-500 border-green-500' : 'bg-white border-slate-300 hover:border-gray-400'}`}>
-                                     {task.is_completed && <Check className="h-3 w-3 text-white" />}
-                                  </button>
-                                  <span className={`text-sm font-medium ${task.is_completed ? 'text-slate-500' : 'text-slate-900'}`}>{task.title}</span>
-                               </div>
-                             );
-                           })}
-                         </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2"><MessageSquare className="h-4 w-4" /> Activity Log</h4>
-
-                      {adminTimelineEntries.filter(e => e && typeof e === 'object').length > 0 ? (
-                         <div className="space-y-6">
-                           {adminTimelineEntries.filter(e => e && typeof e === 'object').map((entry: any) => {
-                              const hasReaction = !!entry?.reaction;
-                              const visual = getReactionVisuals(entry?.reaction?.status);
-                              const VisualIcon = visual.icon || MessageCircle;
-
+                        <div className="space-y-3">
+                          {displayTasks
+                            .filter(
+                              (t) =>
+                                t.assignee_id?.toString() ===
+                                timelineModalEmpId?.toString()
+                            )
+                            .map((task, idx) => {
+                              const taskKey = task.id || task.tempId || idx;
                               return (
-                                <div key={entry.id} className="flex flex-col relative group">
-                                   <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm z-10 relative">
-                                      {entry.type === 'upload' && (
-                                        <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold uppercase tracking-wider rounded mb-3">
-                                           <FileText className="h-3.5 w-3.5" /> Attached File: {entry.task_title || "Unknown"}
-                                        </span>
-                                      )}
-                                      <p className="text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">{entry.text || ''}</p>
-                                      <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-100">
-                                         <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">{entry.timestamp ? new Date(entry.timestamp).toLocaleString() : 'Just now'}</span>
-                                         {!hasReaction && reactionFormId !== entry.id && (
-                                           <button type="button" onClick={() => setReactionFormId(entry.id)} className="text-xs font-semibold text-blue-600 hover:text-blue-700 uppercase tracking-wider transition-colors flex items-center gap-1"><Plus className="h-3.5 w-3.5"/> Add Feedback</button>
-                                         )}
-                                      </div>
-                                   </div>
-
-                                   {hasReaction && reactionFormId !== entry.id && (
-                                      <div className="ml-6 sm:ml-10 mt-2 relative">
-                                         <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
-                                         <div className={`p-4 rounded-lg border ${visual.bg || 'bg-slate-50'} ${visual.border || 'border-slate-200'}`}>
-                                            <div className="flex items-center justify-between mb-2">
-                                               <span className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${visual.text || 'text-slate-900'}`}>
-                                                  <VisualIcon className="h-4 w-4" /> {entry.reaction?.status}
-                                               </span>
-                                               <div className="flex gap-3">
-                                                  <button type="button" onClick={() => setReactionFormId(entry.id)} className={`text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity ${visual.text || 'text-slate-700'} hover:opacity-70`}><Edit2 className="h-3.5 w-3.5"/></button>
-                                                  <button type="button" onClick={() => handleDeleteReaction(timelineModalEmpId, entry.id)} className={`text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity text-red-600 hover:opacity-70`}><Trash2 className="h-3.5 w-3.5"/></button>
-                                               </div>
-                                            </div>
-                                            {entry.reaction?.text && <p className={`text-sm mt-1 ${visual.text || 'text-slate-800'} opacity-90`}>{entry.reaction.text}</p>}
-                                         </div>
-                                      </div>
-                                   )}
-
-                                   {reactionFormId === entry.id && (
-                                      <div className="ml-6 sm:ml-10 mt-3 relative animate-in fade-in slide-in-from-top-2">
-                                         <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
-                                         <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-lg">
-                                            <div className="flex items-center justify-between mb-4">
-                                               <span className="text-xs font-semibold text-slate-900 uppercase tracking-wider">Provide Feedback</span>
-                                               <button type="button" onClick={() => setReactionFormId(null)} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
-                                            </div>
-                                            <div className="flex flex-wrap gap-3 mb-4">
-                                               <button type="button" onClick={() => handleAdminReact(timelineModalEmpId, entry.id, 'Approved', reactionText)} disabled={isSaving} className="flex-1 py-2 bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"><ThumbsUp className="h-4 w-4"/> Approve</button>
-                                               <button type="button" onClick={() => handleAdminReact(timelineModalEmpId, entry.id, 'Rejected', reactionText)} disabled={isSaving} className="flex-1 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"><ThumbsDown className="h-4 w-4"/> Reject</button>
-                                               <button type="button" onClick={() => handleAdminReact(timelineModalEmpId, entry.id, 'Reviewed', reactionText)} disabled={isSaving} className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"><Eye className="h-4 w-4"/> Seen</button>
-                                            </div>
-                                            <textarea
-                                               value={reactionText}
-                                               onChange={(e) => setReactionText(e.target.value)}
-                                               placeholder="Optional detailed comment..."
-                                               className="w-full h-20 rounded border border-slate-300 p-3 text-sm outline-none focus:border-slate-900 resize-none mb-4 bg-white"
-                                            />
-                                            <button type="button" onClick={() => handleAdminReact(timelineModalEmpId, entry.id, 'Comment', reactionText)} disabled={isSaving || !reactionText.trim()} className="w-full h-10 bg-slate-900 text-white rounded text-sm font-semibold transition-colors hover:bg-slate-800 disabled:opacity-50">Submit Note</button>
-                                         </div>
-                                      </div>
-                                   )}
+                                <div
+                                  key={taskKey}
+                                  className="flex items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm transition-all hover:border-slate-300"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdminToggleTask(task)}
+                                    className={`h-5 w-5 rounded flex items-center justify-center transition-colors cursor-pointer border ${
+                                      task.is_completed
+                                        ? "bg-green-500 border-green-500"
+                                        : "bg-white border-slate-300 hover:border-gray-400"
+                                    }`}
+                                  >
+                                    {task.is_completed && (
+                                      <Check className="h-3 w-3 text-white" />
+                                    )}
+                                  </button>
+                                  <span className="text-sm font-medium text-slate-900">
+                                    {task.title}
+                                  </span>
                                 </div>
                               );
-                           })}
-                         </div>
-                      ) : (
-                         <div className="flex flex-col items-center justify-center text-center p-10 bg-white rounded-lg border border-dashed border-slate-300">
-                            <Clock className="h-10 w-10 text-slate-400 mb-4" />
-                            <p className="text-sm font-medium text-slate-500">No entries yet.</p>
-                         </div>
+                            })}
+                        </div>
                       )}
                     </div>
-                 </div>
+
+                    <div>
+                      <h4 className="text-xs font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
+                        <MessageSquare className="h-4 w-4" /> Activity Log
+                      </h4>
+
+                      {adminTimelineEntries.filter(
+                        (e: any) => e && typeof e === "object"
+                      ).length > 0 ? (
+                        <div className="space-y-6">
+                          {adminTimelineEntries
+                            .filter((e: any) => e && typeof e === "object")
+                            .map((entry: any) => {
+                              const hasReaction = !!entry?.reaction;
+                              const visual = getReactionVisuals(
+                                entry?.reaction?.status
+                              );
+                              const VisualIcon =
+                                visual.icon || MessageCircle;
+
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="flex flex-col relative group"
+                                >
+                                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm z-10 relative">
+                                    {entry.type === "upload" && (
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold uppercase tracking-wider rounded mb-3">
+                                        <FileText className="h-3.5 w-3.5" />{" "}
+                                        Attached File:{" "}
+                                        {entry.task_title || "Unknown"}
+                                      </span>
+                                    )}
+                                    <p className="text-sm text-slate-800 whitespace-pre-wrap font-sans leading-relaxed">
+                                      {entry.text || ""}
+                                    </p>
+                                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-100">
+                                      <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                                        {entry.timestamp
+                                          ? new Date(
+                                              entry.timestamp
+                                            ).toLocaleString()
+                                          : "Just now"}
+                                      </span>
+                                      {!hasReaction &&
+                                        reactionFormId !== entry.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setReactionFormId(entry.id)
+                                            }
+                                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 uppercase tracking-wider transition-colors flex items-center gap-1"
+                                          >
+                                            <Plus className="h-3.5 w-3.5" /> Add
+                                            Feedback
+                                          </button>
+                                        )}
+                                    </div>
+                                  </div>
+
+                                  {hasReaction &&
+                                    reactionFormId !== entry.id && (
+                                      <div className="ml-6 sm:ml-10 mt-2 relative">
+                                        <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
+                                        <div
+                                          className={`p-4 rounded-lg border ${
+                                            visual.bg || "bg-slate-50"
+                                          } ${
+                                            visual.border || "border-slate-200"
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between mb-2">
+                                            <span
+                                              className={`inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${
+                                                visual.text || "text-slate-900"
+                                              }`}
+                                            >
+                                              <VisualIcon className="h-4 w-4" />{" "}
+                                              {entry.reaction?.status}
+                                            </span>
+                                            <div className="flex gap-3">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setReactionFormId(entry.id)
+                                                }
+                                                className={`text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity ${
+                                                  visual.text || "text-slate-700"
+                                                } hover:opacity-70`}
+                                              >
+                                                <Edit2 className="h-3.5 w-3.5" />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleDeleteReaction(
+                                                    timelineModalEmpId,
+                                                    entry.id
+                                                  )
+                                                }
+                                                className="text-xs font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity text-red-600 hover:opacity-70"
+                                              >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                              </button>
+                                            </div>
+                                          </div>
+                                          {entry.reaction?.text && (
+                                            <p
+                                              className={`text-sm mt-1 ${
+                                                visual.text || "text-slate-800"
+                                              } opacity-90`}
+                                            >
+                                              {entry.reaction.text}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                  {reactionFormId === entry.id && (
+                                    <div className="ml-6 sm:ml-10 mt-3 relative animate-in fade-in slide-in-from-top-2">
+                                      <CornerDownRight className="absolute -left-5 top-4 h-5 w-5 text-slate-300" />
+                                      <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-lg">
+                                        <div className="flex items-center justify-between mb-4">
+                                          <span className="text-xs font-semibold text-slate-900 uppercase tracking-wider">
+                                            Provide Feedback
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setReactionFormId(null)}
+                                            className="text-slate-400 hover:text-slate-600"
+                                          >
+                                            <X className="h-4 w-4" />
+                                          </button>
+                                        </div>
+                                        <div className="flex flex-wrap gap-3 mb-4">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void handleAdminReact(
+                                                timelineModalEmpId,
+                                                entry.id,
+                                                "Approved",
+                                                reactionText
+                                              )
+                                            }
+                                            disabled={isSaving}
+                                            className="flex-1 py-2 bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                          >
+                                            <ThumbsUp className="h-4 w-4" />{" "}
+                                            Approve
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void handleAdminReact(
+                                                timelineModalEmpId,
+                                                entry.id,
+                                                "Rejected",
+                                                reactionText
+                                              )
+                                            }
+                                            disabled={isSaving}
+                                            className="flex-1 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                          >
+                                            <ThumbsDown className="h-4 w-4" />{" "}
+                                            Reject
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void handleAdminReact(
+                                                timelineModalEmpId,
+                                                entry.id,
+                                                "Reviewed",
+                                                reactionText
+                                              )
+                                            }
+                                            disabled={isSaving}
+                                            className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors"
+                                          >
+                                            <Eye className="h-4 w-4" /> Seen
+                                          </button>
+                                        </div>
+                                        <textarea
+                                          value={reactionText}
+                                          onChange={(e) =>
+                                            setReactionText(e.target.value)
+                                          }
+                                          placeholder="Optional detailed comment..."
+                                          className="w-full h-20 rounded border border-slate-300 p-3 text-sm outline-none focus:border-slate-900 resize-none mb-4 bg-white"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void handleAdminReact(
+                                              timelineModalEmpId,
+                                              entry.id,
+                                              "Comment",
+                                              reactionText
+                                            )
+                                          }
+                                          disabled={
+                                            isSaving || !reactionText.trim()
+                                          }
+                                          className="w-full h-10 bg-slate-900 text-white rounded text-sm font-semibold transition-colors hover:bg-slate-800 disabled:opacity-50"
+                                        >
+                                          Submit Note
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-center p-10 bg-white rounded-lg border border-dashed border-slate-300">
+                          <Clock className="h-10 w-10 text-slate-400 mb-4" />
+                          <p className="text-sm font-medium text-slate-500">
+                            No entries yet.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* UPLOAD MODAL */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {isUploadModalOpen && taskToUpload && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }} className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200">
-                <div className="bg-blue-600 p-6 sm:p-8 text-center relative border-b border-blue-700">
-                  <button type="button" onClick={() => setIsUploadModalOpen(false)} className="absolute top-4 right-4 h-8 w-8 bg-blue-700 hover:bg-blue-800 rounded flex items-center justify-center text-white transition-colors"><X className="h-4 w-4" /></button>
-                  <div className="h-16 w-16 bg-white rounded-xl mx-auto flex items-center justify-center mb-4 shadow-sm">
-                    <UploadCloud className="h-8 w-8 text-blue-600" />
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {isUploadModalOpen && taskToUpload && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 20 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 20 }}
+                  className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col border border-slate-200"
+                >
+                  <div className="bg-blue-600 p-6 sm:p-8 text-center relative border-b border-blue-700">
+                    <button
+                      type="button"
+                      onClick={() => setIsUploadModalOpen(false)}
+                      className="absolute top-4 right-4 h-8 w-8 bg-blue-700 hover:bg-blue-800 rounded flex items-center justify-center text-white transition-colors"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                    <div className="h-16 w-16 bg-white rounded-xl mx-auto flex items-center justify-center mb-4 shadow-sm">
+                      <UploadCloud className="h-8 w-8 text-blue-600" />
+                    </div>
+                    <h3 className="text-xl font-bold text-white">
+                      Project Drive
+                    </h3>
+                    <p className="text-sm font-medium text-blue-100 mt-2">
+                      {taskToUpload.title}
+                    </p>
                   </div>
-                  <h3 className="text-xl font-bold text-white">Project Drive</h3>
-                  <p className="text-sm font-medium text-blue-100 mt-2">{taskToUpload.title}</p>
-                </div>
-                <div className="p-6 sm:p-8 space-y-6">
-                  <div className="space-y-6">
-                    <div className="flex items-start gap-4">
-                      <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">1</div>
-                      <div className="flex-1">
-                        <p className="text-sm font-semibold text-slate-900">Upload to Secure Workspace</p>
-                        <p className="text-sm text-slate-500 mt-1 leading-relaxed">Click below to open the secure project drive. Drag and drop your files into the folder.</p>
-                        <a href={selectedProject?.drive_folder_url || formData.resource_links?.[0]?.url || "#"} target="_blank" rel="noopener noreferrer" className={`mt-4 w-full flex items-center justify-center gap-2 h-10 rounded-md text-sm font-semibold transition-all ${(selectedProject?.drive_folder_url || formData.resource_links?.length > 0) ? 'bg-white text-blue-600 hover:bg-blue-50 border border-blue-200 shadow-sm' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'}`}>
-                          {(selectedProject?.drive_folder_url || formData.resource_links?.length > 0) ? <><ExternalLink className="h-4 w-4" /> Open Project Drive</> : "No Drive Link Provided"}
-                        </a>
+                  <div className="p-6 sm:p-8 space-y-6">
+                    <div className="space-y-6">
+                      <div className="flex items-start gap-4">
+                        <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                          1
+                        </div>
+                        <div className="flex-1">
+                          <p className="text-sm font-semibold text-slate-900">
+                            Upload to Secure Workspace
+                          </p>
+                          <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                            Click below to open the secure project drive. Drag
+                            and drop your files into the folder.
+                          </p>
+                          <a
+                            href={
+                              selectedProject?.drive_folder_url ||
+                              formData.resource_links?.[0]?.url ||
+                              "#"
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`mt-4 w-full flex items-center justify-center gap-2 h-10 rounded-md text-sm font-semibold transition-all ${
+                              selectedProject?.drive_folder_url ||
+                              formData.resource_links?.length > 0
+                                ? "bg-white text-blue-600 hover:bg-blue-50 border border-blue-200 shadow-sm"
+                                : "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+                            }`}
+                          >
+                            {selectedProject?.drive_folder_url ||
+                            formData.resource_links?.length > 0 ? (
+                              <>
+                                <ExternalLink className="h-4 w-4" /> Open
+                                Project Drive
+                              </>
+                            ) : (
+                              "No Drive Link Provided"
+                            )}
+                          </a>
+                        </div>
+                      </div>
+                      <div className="w-full h-px bg-slate-200" />
+                      <div className="flex items-start gap-4">
+                        <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                          2
+                        </div>
+                        <div className="flex-1">
+                          <p className="text-sm font-semibold text-slate-900">
+                            Add an Update Note{" "}
+                            <span className="text-red-500">*</span>
+                          </p>
+                          <p className="text-sm text-slate-500 mt-1 leading-relaxed mb-4">
+                            Provide a brief description of the files you just
+                            uploaded.
+                          </p>
+                          <textarea
+                            value={uploadNote}
+                            onChange={(e) => setUploadNote(e.target.value)}
+                            placeholder="e.g., Uploaded the revised V2 floorplans in PDF format..."
+                            className="w-full h-24 rounded-md border border-slate-300 p-3 text-sm outline-none focus:border-blue-500 shadow-sm resize-none"
+                          />
+                        </div>
                       </div>
                     </div>
-                    <div className="w-full h-px bg-slate-200" />
-                    <div className="flex items-start gap-4">
-                      <div className="h-6 w-6 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">2</div>
-                      <div className="flex-1">
-                        <p className="text-sm font-semibold text-slate-900">Add an Update Note <span className="text-red-500">*</span></p>
-                        <p className="text-sm text-slate-500 mt-1 leading-relaxed mb-4">Provide a brief description of the files you just uploaded.</p>
-                        <textarea
-                           value={uploadNote}
-                           onChange={(e) => setUploadNote(e.target.value)}
-                           placeholder="e.g., Uploaded the revised V2 floorplans in PDF format..."
-                           className="w-full h-24 rounded-md border border-slate-300 p-3 text-sm outline-none focus:border-blue-500 shadow-sm resize-none"
-                        />
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleEmployeeUploadComplete()}
+                      disabled={
+                        isSaving ||
+                        (!selectedProject?.drive_folder_url &&
+                          formData.resource_links.length === 0)
+                      }
+                      className="w-full h-10 bg-blue-600 text-white hover:bg-blue-700 rounded-md text-sm font-semibold transition-all flex items-center justify-center disabled:opacity-50 shadow-sm"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : taskToUpload.id === "general" ? (
+                        "Log Document Upload"
+                      ) : (
+                        "Submit for Review"
+                      )}
+                    </button>
                   </div>
-                  <button type="button" onClick={handleEmployeeUploadComplete} disabled={isSaving || (!selectedProject?.drive_folder_url && formData.resource_links.length === 0)} className="w-full h-10 bg-blue-600 text-white hover:bg-blue-700 rounded-md text-sm font-semibold transition-all flex items-center justify-center disabled:opacity-50 shadow-sm">
-                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : taskToUpload.id === 'general' ? "Log Document Upload" : "Submit for Review"}
-                  </button>
-                </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* CUSTOM ALERT MODAL */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {customAlert && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }} className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200">
-                <div className={`h-14 w-14 rounded-full flex items-center justify-center mb-5 border ${customAlert.type === 'error' ? 'bg-red-50 border-red-100 text-red-600' : customAlert.type === 'success' ? 'bg-green-50 border-green-100 text-green-600' : 'bg-blue-50 border-blue-100 text-blue-600'}`}>
-                  {customAlert.type === 'error' ? <AlertCircle className="h-7 w-7" /> : customAlert.type === 'success' ? <CheckCircle2 className="h-7 w-7" /> : <Info className="h-7 w-7" />}
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">{customAlert.title}</h3>
-                <p className="text-sm text-slate-500 mb-8 leading-relaxed font-medium">
-                  {customAlert.message}
-                </p>
-                <button type="button" onClick={() => setCustomAlert(null)} className="w-full h-10 rounded-md text-white font-semibold text-sm transition-colors bg-blue-600 hover:bg-blue-700 shadow-sm">OK</button>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {customAlert && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 10 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 10 }}
+                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                >
+                  <div
+                    className={`h-14 w-14 rounded-full flex items-center justify-center mb-5 border ${
+                      customAlert.type === "error"
+                        ? "bg-red-50 border-red-100 text-red-600"
+                        : customAlert.type === "success"
+                        ? "bg-green-50 border-green-100 text-green-600"
+                        : "bg-blue-50 border-blue-100 text-blue-600"
+                    }`}
+                  >
+                    {customAlert.type === "error" ? (
+                      <AlertCircle className="h-7 w-7" />
+                    ) : customAlert.type === "success" ? (
+                      <CheckCircle2 className="h-7 w-7" />
+                    ) : (
+                      <Info className="h-7 w-7" />
+                    )}
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                    {customAlert.title}
+                  </h3>
+                  <p className="text-sm text-slate-500 mb-8 leading-relaxed font-medium">
+                    {customAlert.message}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCustomAlert(null)}
+                    className="w-full h-10 rounded-md text-white font-semibold text-sm transition-colors bg-blue-600 hover:bg-blue-700 shadow-sm"
+                  >
+                    OK
+                  </button>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* CONFIRM ACTION MODAL */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {confirmAction && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }} className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200">
-                <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
-                  <AlertCircle className="h-7 w-7" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">{confirmAction.title}</h3>
-                <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
-                  {confirmAction.message}
-                </p>
-                <div className="flex gap-3 w-full">
-                  <button type="button" onClick={() => setConfirmAction(null)} className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors">Cancel</button>
-                  <button type="button" onClick={() => { confirmAction.action(); setConfirmAction(null); }} className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm">Confirm</button>
-                </div>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {confirmAction && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10020] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 10 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 10 }}
+                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                >
+                  <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
+                    <AlertCircle className="h-7 w-7" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                    {confirmAction.title}
+                  </h3>
+                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                    {confirmAction.message}
+                  </p>
+                  <div className="flex gap-3 w-full">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction(null)}
+                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        confirmAction.action();
+                        setConfirmAction(null);
+                      }}
+                      className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm"
+                    >
+                      Confirm
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* UNSAVED CHANGES DISCARD PROMPT */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {showDiscardPrompt && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }} className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200">
-                <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
-                  <AlertCircle className="h-7 w-7" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">Unsaved Changes</h3>
-                <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
-                  You have unsaved changes. Are you sure you want to discard them and close?
-                </p>
-                <div className="flex gap-3 w-full">
-                  <button type="button" onClick={() => setShowDiscardPrompt(false)} className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors">Cancel</button>
-                  <button type="button" onClick={executeClose} className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm">Discard</button>
-                </div>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {showDiscardPrompt && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 10 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 10 }}
+                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                >
+                  <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mb-5">
+                    <AlertCircle className="h-7 w-7" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                    Unsaved Changes
+                  </h3>
+                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                    You have unsaved changes. Are you sure you want to discard
+                    them and close?
+                  </p>
+                  <div className="flex gap-3 w-full">
+                    <button
+                      type="button"
+                      onClick={() => setShowDiscardPrompt(false)}
+                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={executeClose}
+                      className="flex-1 h-10 rounded-md bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition-colors shadow-sm"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       {/* TASK REDIRECT PROMPT */}
-      {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {taskRedirectPrompt && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-              <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }} className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200">
-                <div className="h-14 w-14 rounded-full bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mb-5">
-                  <ListTodo className="h-7 w-7" />
-                </div>
-                <h3 className="text-xl font-bold text-slate-900 mb-2">Update via Timeline</h3>
-                <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
-                  Task completion must be recorded directly in <strong>{getAvatar(taskRedirectPrompt.assignee_id)?.name}'s</strong> personal timeline to ensure accurate activity logging.
-                </p>
-                <div className="flex gap-3 w-full">
-                  <button type="button" onClick={() => setTaskRedirectPrompt(null)} className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors">Cancel</button>
-                  <button type="button" onClick={() => {
-                    setModalTab('progress');
-                    setTimelineModalEmpId(taskRedirectPrompt.assignee_id);
-                    setTaskRedirectPrompt(null);
-                  }} className="flex-1 h-10 rounded-md bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700 transition-colors shadow-sm">Go To Timeline</button>
-                </div>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {taskRedirectPrompt && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ scale: 0.95, y: 10 }}
+                  animate={{ scale: 1, y: 0 }}
+                  exit={{ scale: 0.95, y: 10 }}
+                  className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-8 relative flex flex-col items-center text-center border border-slate-200"
+                >
+                  <div className="h-14 w-14 rounded-full bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mb-5">
+                    <ListTodo className="h-7 w-7" />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 mb-2">
+                    Update via Timeline
+                  </h3>
+                  <p className="text-sm font-medium text-slate-500 mb-8 leading-relaxed">
+                    Task completion must be recorded directly in{" "}
+                    <strong>
+                      {getAvatar(taskRedirectPrompt.assignee_id)?.name}
+                    </strong>
+                    's personal timeline to ensure accurate activity logging.
+                  </p>
+                  <div className="flex gap-3 w-full">
+                    <button
+                      type="button"
+                      onClick={() => setTaskRedirectPrompt(null)}
+                      className="flex-1 h-10 rounded-md bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalTab("progress");
+                        setTimelineModalEmpId(taskRedirectPrompt.assignee_id);
+                        setTaskRedirectPrompt(null);
+                      }}
+                      className="flex-1 h-10 rounded-md bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700 transition-colors shadow-sm"
+                    >
+                      Go To Timeline
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </>
   );
 }

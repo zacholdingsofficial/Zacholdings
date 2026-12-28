@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { supabase } from "../supabase";
-import { useAuthStore } from "./authStore";
+import { getSubtreeCompanyIds, useAuthStore } from "./authStore";
 
 interface DataState {
   companies: any[];
+  businessTypes: any[];
   projects: any[];
   tasks: any[];
   reports: any[];
@@ -21,23 +22,26 @@ interface DataState {
   clientAgreements: any[];
   notifications: any[];
   projectRevenueSummary: any[];
+  paymentVerificationQueue: any[];
+  marketingLeads: any[];
   isLoading: boolean;
 
-  // Tab Interconnectivity State
   targetProjectId: number | null;
   targetInvoiceId: number | null;
   setTargetProjectId: (id: number | null) => void;
   setTargetInvoiceId: (id: number | null) => void;
 
-  // Notification Helpers
   markNotificationRead: (id: number) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
 
   fetchAllData: () => Promise<void>;
 }
 
+const emptyResult = Promise.resolve({ data: [] as any[], error: null as any });
+
 export const useDataStore = create<DataState>((set, get) => ({
   companies: [],
+  businessTypes: [],
   projects: [],
   tasks: [],
   reports: [],
@@ -55,9 +59,10 @@ export const useDataStore = create<DataState>((set, get) => ({
   clientAgreements: [],
   notifications: [],
   projectRevenueSummary: [],
+  paymentVerificationQueue: [],
+  marketingLeads: [],
   isLoading: false,
 
-  // Tab Interconnectivity Initial State
   targetProjectId: null,
   targetInvoiceId: null,
   setTargetProjectId: (id) => set({ targetProjectId: id }),
@@ -100,174 +105,315 @@ export const useDataStore = create<DataState>((set, get) => ({
 
     const { role, companyId, activeWorkspace, permissions, employeeId } =
       useAuthStore.getState();
+
+    const isAdmin = role === "admin";
+    const isHead = role === "head";
+    const isOpsManager = role === "ops_manager";
+    const isMarketing = role === "marketing_central";
+    const isStaff = role === "user";
+
+    const canManageOps = isAdmin || isHead || isOpsManager;
+    const canVerifyPayments = isAdmin || Boolean(permissions?.canVerifyPayments);
+    const canViewGroupInvoices =
+      isAdmin || Boolean(permissions?.canViewGroupInvoices);
+
     const targetCompanyId =
-      role === "admin" && activeWorkspace
-        ? activeWorkspace
-        : role !== "admin"
-        ? companyId
+      isAdmin && activeWorkspace
+        ? Number(activeWorkspace)
+        : !isAdmin && companyId
+        ? Number(companyId)
         : null;
 
-    const hasFinancialAccess =
-      role === "admin" ||
-      (role === "head" && permissions?.canViewFinancials !== false);
-
     try {
-      let companiesQuery = supabase.from("companies").select("*");
-      let projectsQuery = supabase.from("projects").select("*");
-      let tasksQuery = supabase
-        .from("project_tasks")
-        .select("*")
-        .order("created_at", { ascending: false });
-      let reportsQuery = supabase.from("project_reports").select("*");
-      let employeesQuery = supabase
-        .from("employees")
-        .select("*, company_roles:employee_company_roles(*)");
-      let customersQuery = supabase.from("customers").select("*");
-      let messagesQuery = supabase
+      // Load companies & dynamic workspace types first so parent-child roll-up
+      // and finance permission scopes are exact
+      const [companiesRes, businessTypesRes] = await Promise.all([
+        supabase.from("companies").select("*").order("name", { ascending: true }),
+        supabase
+          .from("business_types")
+          .select("*")
+          .order("label", { ascending: true }),
+      ]);
+
+      const companies = companiesRes.data || [];
+      const businessTypes = businessTypesRes.data || [];
+
+      if (companiesRes.error) {
+        console.error("Error fetching companies:", companiesRes.error.message);
+      }
+
+      // Parent Company 'head' rolls down across child sub-brands;
+      // ops_manager and staff stay isolated to their assigned company
+      let scopeCompanyIds: number[] | null = null;
+      if (targetCompanyId != null) {
+        scopeCompanyIds = isHead
+          ? getSubtreeCompanyIds(companies, targetCompanyId)
+          : [targetCompanyId];
+      }
+
+      const compMap = new Map<number, any>();
+      for (const c of companies) compMap.set(Number(c.id), c);
+
+      // Finance access per company (strictly gated by allow_head_finance)
+      const allowedFinanceCompanyIds: number[] = isAdmin
+        ? []
+        : isHead && scopeCompanyIds
+        ? scopeCompanyIds.filter(
+            (cid) => compMap.get(cid)?.allow_head_finance !== false
+          )
+        : [];
+
+      const hasOwnFinanceAccess =
+        isAdmin ||
+        (isHead &&
+          (scopeCompanyIds
+            ? allowedFinanceCompanyIds.length > 0
+            : permissions?.canViewFinancials !== false));
+
+      // --- Core Queries ---
+      let projectsPromise: any = emptyResult;
+      if (canManageOps) {
+        let q = supabase.from("projects").select("*");
+        if (scopeCompanyIds) q = q.in("company_id", scopeCompanyIds);
+        projectsPromise = q;
+      } else if (isStaff) {
+        let q = supabase.from("staff_project_basics").select("*");
+        if (scopeCompanyIds) q = q.in("company_id", scopeCompanyIds);
+        projectsPromise = q;
+      }
+
+      const tasksPromise = isMarketing
+        ? emptyResult
+        : supabase
+            .from("project_tasks")
+            .select("*")
+            .order("created_at", { ascending: false });
+
+      const reportsPromise = isMarketing
+        ? emptyResult
+        : supabase.from("project_reports").select("*");
+
+      // Employees: admin reads explicit safe columns (never password);
+      // all other roles read sanitized employees_public view + role rows merged in JS
+      const employeesPromise = isAdmin
+        ? supabase
+            .from("employees")
+            .select(
+              "id, name, role, email, phone, age, proofid, initial, created_at, company_id, access_level, salary, department, profile_image_url, terms_accepted_at, is_active, company_roles:employee_company_roles(*)"
+            )
+        : supabase.from("employees_public").select("*");
+
+      const empRolesPromise = isAdmin
+        ? emptyResult
+        : supabase.from("employee_company_roles").select("*");
+
+      let customersPromise: any = emptyResult;
+      if (canManageOps) {
+        let q = supabase.from("customers").select("*");
+        if (scopeCompanyIds) q = q.in("company_id", scopeCompanyIds);
+        customersPromise = q;
+      }
+
+      const messagesPromise = supabase
         .from("messages")
         .select("*")
         .order("created_at", { ascending: true });
+
       let announcementsQuery = supabase
         .from("announcements")
         .select("*")
         .order("created_at", { ascending: false });
-      let allocationsQuery = supabase.from("project_allocations").select("*");
+      if (scopeCompanyIds) {
+        announcementsQuery = announcementsQuery.in(
+          "target_company_id",
+          scopeCompanyIds
+        );
+      }
 
-      let templatesQuery = supabase.from("agreement_templates").select("*");
-      let agreementsQuery = supabase
-        .from("client_agreements")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const allocationsPromise = hasOwnFinanceAccess
+        ? supabase.from("project_allocations").select("*")
+        : emptyResult;
 
-      let notificationsQuery = employeeId
+      let templatesPromise: any = emptyResult;
+      let agreementsPromise: any = emptyResult;
+      if (canManageOps) {
+        let tq = supabase.from("agreement_templates").select("*");
+        let aq = supabase
+          .from("client_agreements")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (scopeCompanyIds) {
+          tq = tq.in("company_id", scopeCompanyIds);
+          aq = aq.in("company_id", scopeCompanyIds);
+        }
+        templatesPromise = tq;
+        agreementsPromise = aq;
+      }
+
+      const notificationsPromise = employeeId
         ? supabase
             .from("notifications")
             .select("*")
             .eq("employee_id", employeeId)
             .order("created_at", { ascending: false })
             .limit(50)
-        : Promise.resolve({ data: [], error: null });
+        : emptyResult;
 
-      let invoicesQuery = supabase
-        .from("invoices")
-        .select("*")
-        .order("created_at", { ascending: false });
-      let invoiceItemsQuery = supabase.from("invoice_items").select("*");
-      let invoicePaymentsQuery = supabase
-        .from("invoice_payments")
-        .select("*")
-        .order("created_at", { ascending: false });
-      let expensesQuery = supabase.from("expenses").select("*");
-      let salaryQuery = supabase
-        .from("salary_payments")
-        .select("*")
-        .order("created_at", { ascending: false });
-      let revenueSummaryQuery = supabase
-        .from("project_revenue_summary")
-        .select("*");
-
-      if (targetCompanyId) {
-        projectsQuery = projectsQuery.eq("company_id", targetCompanyId);
-        customersQuery = customersQuery.eq("company_id", targetCompanyId);
-        announcementsQuery = announcementsQuery.eq(
-          "target_company_id",
-          targetCompanyId
-        );
-        templatesQuery = templatesQuery.eq("company_id", targetCompanyId);
-        agreementsQuery = agreementsQuery.eq("company_id", targetCompanyId);
-
-        if (hasFinancialAccess) {
-          invoicesQuery = invoicesQuery.eq("company_id", targetCompanyId);
-          invoicePaymentsQuery = invoicePaymentsQuery.eq(
-            "company_id",
-            targetCompanyId
-          );
-          expensesQuery = expensesQuery.eq("company_id", targetCompanyId);
-          salaryQuery = salaryQuery.eq("company_id", targetCompanyId);
-          revenueSummaryQuery = revenueSummaryQuery.eq(
-            "company_id",
-            targetCompanyId
-          );
-        }
+      // --- Finance & Reconciliation Queries ---
+      let invoicesPromise: any = emptyResult;
+      let invoiceItemsPromise: any = emptyResult;
+      if (canViewGroupInvoices) {
+        invoicesPromise = supabase
+          .from("invoices")
+          .select("*")
+          .order("created_at", { ascending: false });
+        invoiceItemsPromise = supabase.from("invoice_items").select("*");
+      } else if (hasOwnFinanceAccess) {
+        let iq = supabase
+          .from("invoices")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (scopeCompanyIds) iq = iq.in("company_id", allowedFinanceCompanyIds);
+        invoicesPromise = iq;
+        invoiceItemsPromise = supabase.from("invoice_items").select("*");
       }
 
-      const corePromises = [
-        companiesQuery,
-        projectsQuery,
-        tasksQuery,
-        reportsQuery,
-        employeesQuery,
-        customersQuery,
-        messagesQuery,
-        announcementsQuery,
-        allocationsQuery,
-        templatesQuery,
-        agreementsQuery,
-        notificationsQuery,
-      ];
+      let invoicePaymentsPromise: any = emptyResult;
+      if (canVerifyPayments) {
+        invoicePaymentsPromise = supabase
+          .from("invoice_payments")
+          .select("*")
+          .order("created_at", { ascending: false });
+      } else if (hasOwnFinanceAccess) {
+        let pq = supabase
+          .from("invoice_payments")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (scopeCompanyIds) pq = pq.in("company_id", allowedFinanceCompanyIds);
+        invoicePaymentsPromise = pq;
+      }
 
-      const financialPromises = hasFinancialAccess
-        ? [
-            invoicesQuery,
-            invoiceItemsQuery,
-            invoicePaymentsQuery,
-            salaryQuery,
-            expensesQuery,
-            revenueSummaryQuery,
-          ]
-        : [
-            Promise.resolve({ data: [] }),
-            Promise.resolve({ data: [] }),
-            Promise.resolve({ data: [] }),
-            Promise.resolve({ data: [] }),
-            Promise.resolve({ data: [] }),
-            Promise.resolve({ data: [] }),
-          ];
+      let salaryPromise: any = emptyResult;
+      let expensesPromise: any = emptyResult;
+      let revenueSummaryPromise: any = emptyResult;
+      if (hasOwnFinanceAccess) {
+        let sq = supabase
+          .from("salary_payments")
+          .select("*")
+          .order("created_at", { ascending: false });
+        let eq = supabase.from("expenses").select("*");
+        let rq = supabase.from("project_revenue_summary").select("*");
+        if (scopeCompanyIds) {
+          sq = sq.in("company_id", allowedFinanceCompanyIds);
+          eq = eq.in("company_id", allowedFinanceCompanyIds);
+          rq = rq.in("company_id", allowedFinanceCompanyIds);
+        }
+        salaryPromise = sq;
+        expensesPromise = eq;
+        revenueSummaryPromise = rq;
+      }
+
+      const verificationQueuePromise =
+        canVerifyPayments || hasOwnFinanceAccess
+          ? supabase
+              .from("payment_verification_queue")
+              .select("*")
+              .order("created_at", { ascending: false })
+          : emptyResult;
+
+      const marketingLeadsPromise =
+        canManageOps || isMarketing
+          ? supabase
+              .from("leads_marketing_roi")
+              .select("*")
+              .order("created_at", { ascending: false })
+          : emptyResult;
 
       const [
-        { data: companies },
-        { data: projects },
-        { data: tasks, error: tasksError },
-        { data: reports },
-        { data: employees },
-        { data: customers },
-        { data: messages },
-        { data: announcements },
-        { data: allocations },
-        { data: agreementTemplates },
-        { data: clientAgreements },
-        { data: notifications },
-        { data: invoices },
-        { data: invoiceItems },
-        { data: invoicePayments },
-        { data: salaryPayments },
-        { data: expenses },
-        { data: projectRevenueSummary },
-      ] = await Promise.all([...corePromises, ...financialPromises]);
+        projectsRes,
+        tasksRes,
+        reportsRes,
+        empRes,
+        empRolesRes,
+        customersRes,
+        messagesRes,
+        announcementsRes,
+        allocationsRes,
+        templatesRes,
+        agreementsRes,
+        notificationsRes,
+        invoicesRes,
+        invoiceItemsRes,
+        invoicePaymentsRes,
+        salaryRes,
+        expensesRes,
+        revenueSummaryRes,
+        verificationQueueRes,
+        marketingLeadsRes,
+      ] = await Promise.all([
+        projectsPromise,
+        tasksPromise,
+        reportsPromise,
+        employeesPromise,
+        empRolesPromise,
+        customersPromise,
+        messagesPromise,
+        announcementsQuery,
+        allocationsPromise,
+        templatesPromise,
+        agreementsPromise,
+        notificationsPromise,
+        invoicesPromise,
+        invoiceItemsPromise,
+        invoicePaymentsPromise,
+        salaryPromise,
+        expensesPromise,
+        revenueSummaryPromise,
+        verificationQueuePromise,
+        marketingLeadsPromise,
+      ]);
 
-      if (tasksError) {
-        console.error("Database fetch error for Tasks:", tasksError.message);
+      if (tasksRes.error) {
+        console.error("Database fetch error for Tasks:", tasksRes.error.message);
+      }
+
+      let mergedEmployees = empRes.data || [];
+      if (!isAdmin) {
+        const rolesByEmp = new Map<number, any[]>();
+        for (const r of empRolesRes.data || []) {
+          const eid = Number(r.employee_id);
+          const list = rolesByEmp.get(eid) || [];
+          list.push(r);
+          rolesByEmp.set(eid, list);
+        }
+        mergedEmployees = mergedEmployees.map((e: any) => ({
+          ...e,
+          company_roles: rolesByEmp.get(Number(e.id)) || [],
+        }));
       }
 
       set({
-        companies: companies || [],
-        projects: projects || [],
-        tasks: tasks || [],
-        reports: reports || [],
-        employees: employees || [],
-        customers: customers || [],
-        messages: messages || [],
-        announcements: announcements || [],
-        projectAllocations: allocations || [],
-        agreementTemplates: agreementTemplates || [],
-        clientAgreements: clientAgreements || [],
-        notifications: notifications || [],
-        invoices: invoices || [],
-        invoiceItems: invoiceItems || [],
-        invoicePayments: invoicePayments || [],
-        salaryPayments: salaryPayments || [],
-        expenses: expenses || [],
-        projectRevenueSummary: projectRevenueSummary || [],
+        companies,
+        businessTypes,
+        projects: projectsRes.data || [],
+        tasks: tasksRes.data || [],
+        reports: reportsRes.data || [],
+        employees: mergedEmployees,
+        customers: customersRes.data || [],
+        messages: messagesRes.data || [],
+        announcements: announcementsRes.data || [],
+        projectAllocations: allocationsRes.data || [],
+        agreementTemplates: templatesRes.data || [],
+        clientAgreements: agreementsRes.data || [],
+        notifications: notificationsRes.data || [],
+        invoices: invoicesRes.data || [],
+        invoiceItems: invoiceItemsRes.data || [],
+        invoicePayments: invoicePaymentsRes.data || [],
+        salaryPayments: salaryRes.data || [],
+        expenses: expensesRes.data || [],
+        projectRevenueSummary: revenueSummaryRes.data || [],
+        paymentVerificationQueue: verificationQueueRes.data || [],
+        marketingLeads: marketingLeadsRes.data || [],
         isLoading: false,
       });
     } catch (error) {
