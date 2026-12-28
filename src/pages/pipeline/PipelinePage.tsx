@@ -54,6 +54,8 @@ type Lead = {
   company_id: number;
   company_name?: string | null;
   customer_id: number | null;
+  master_contact_id: string | null;
+  phone_normalized: string | null;
   parent_lead_id: number | null;
   title: string | null;
   contact_name: string | null;
@@ -93,57 +95,78 @@ type MarketingRoiRow = {
   is_mine: boolean;
 };
 
+type MasterContactMeta = {
+  id: string;
+  phone_normalized: string;
+  primary_name: string | null;
+  primary_email: string | null;
+  contact_tag: "ZAC_INHOUSE" | "RADIX_IBP" | "EXTERNAL_CLIENT";
+  zac_employee_id: number | null;
+  zac_designation: string | null;
+  company_count: number;
+};
+
 const STAGE_META: Record<
   string,
-  { label: string; badge: string; dot: string; text: string }
+  { label: string; badge: string; dot: string }
 > = {
   new_lead: {
     label: "New Lead",
-    badge: "bg-[#eef4ff] text-[#1d4ed8] border-[#dbeafe]",
+    badge: "bg-[#eff5ff] text-[#1d4ed8] border-[#dbeafe]",
     dot: "bg-[#2563eb]",
-    text: "text-[#1d4ed8]",
   },
   contacted: {
     label: "Contacted",
     badge: "bg-sky-50 text-sky-700 border-sky-200/80",
     dot: "bg-sky-600",
-    text: "text-sky-700",
   },
   proposal_sent: {
     label: "Proposal Sent",
     badge: "bg-amber-50 text-amber-800 border-amber-200/80",
     dot: "bg-amber-500",
-    text: "text-amber-800",
   },
   negotiation: {
     label: "Negotiation",
     badge: "bg-slate-100 text-slate-800 border-slate-200",
     dot: "bg-slate-600",
-    text: "text-slate-800",
   },
   on_hold: {
     label: "On Hold",
     badge: "bg-slate-100 text-slate-600 border-slate-200",
     dot: "bg-slate-400",
-    text: "text-slate-600",
   },
   agreement_pending: {
     label: "Agreement Pending",
     badge: "bg-[#eef2ff] text-[#142352] border-[#c7d2fe]",
     dot: "bg-[#1f2f7a]",
-    text: "text-[#142352]",
   },
   converted: {
     label: "Converted",
     badge: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
     dot: "bg-emerald-600",
-    text: "text-emerald-700",
   },
   lost: {
     label: "Lost",
     badge: "bg-rose-50 text-rose-700 border-rose-200/80",
-    dot: "bg-rose-500",
-    text: "text-rose-700",
+    dot: "bg-rose-600",
+  },
+};
+
+const CONTACT_TAG_META: Record<
+  "ZAC_INHOUSE" | "RADIX_IBP" | "EXTERNAL_CLIENT",
+  { label: string; cls: string }
+> = {
+  ZAC_INHOUSE: {
+    label: "ZAC In-House",
+    cls: "bg-[#142352] text-white border-[#142352]",
+  },
+  RADIX_IBP: {
+    label: "RADIX IBP",
+    cls: "bg-[#eff5ff] text-[#1d4ed8] border-[#dbeafe]",
+  },
+  EXTERNAL_CLIENT: {
+    label: "External",
+    cls: "bg-slate-50 text-slate-600 border-slate-200",
   },
 };
 
@@ -156,15 +179,15 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 const inputCls =
-  "w-full min-w-0 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 transition sm:text-sm focus:border-[#1f2f7a] focus:outline-none focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
+  "w-full min-w-0 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-[#0f172a] placeholder:text-slate-400 transition sm:text-sm focus:border-[#1f2f7a] focus:outline-none focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
 const selectPillCls =
   "min-h-[40px] rounded-xl border border-slate-200/80 bg-[#f8fafc] px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100/80 focus:border-[#1f2f7a] focus:bg-white cursor-pointer";
 const btnPrimary =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none";
 const btnSecondary =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400";
 const btnDanger =
-  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-slate-100";
+  "inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400";
 
 const todayISO = () => new Date().toLocaleDateString("en-CA");
 const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
@@ -229,37 +252,6 @@ const formatDate = (value: string | null | undefined) => {
   return parsed.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 };
 
-/** Official corporate RADIX badge without decorative gradients or icons. */
-const RadixBadge = ({
-  isIbp,
-  large = false,
-}: {
-  isIbp?: boolean;
-  large?: boolean;
-}) => (
-  <span
-    className={`inline-flex items-center gap-1.5 rounded-md bg-[#142352] font-bold tracking-wider text-white ${
-      large ? "px-2.5 py-1 text-[11px]" : "px-1.5 py-0.5 text-[10px]"
-    }`}
-    title="Source: RADIX App"
-  >
-    <span
-      aria-hidden="true"
-      className={`inline-flex items-center justify-center rounded-sm bg-white font-black leading-none text-[#142352] ${
-        large ? "h-4 w-4 text-[10px]" : "h-3.5 w-3.5 text-[9px]"
-      }`}
-    >
-      R
-    </span>
-    <span>RADIX</span>
-    {isIbp && (
-      <span className="border-l border-white/25 pl-1.5 text-[9px] font-semibold tracking-wider text-blue-100">
-        IBP
-      </span>
-    )}
-  </span>
-);
-
 const SlaIndicator = ({
   sla,
 }: {
@@ -268,10 +260,7 @@ const SlaIndicator = ({
   if (sla === "red_24h") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-rose-600"
-          aria-hidden="true"
-        />
+        <span className="h-1.5 w-1.5 rounded-full bg-rose-600" aria-hidden="true" />
         SLA 24h Escalated
       </span>
     );
@@ -279,10 +268,7 @@ const SlaIndicator = ({
   if (sla === "yellow_12h") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-700">
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-amber-500"
-          aria-hidden="true"
-        />
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
         SLA 12h Pending
       </span>
     );
@@ -290,10 +276,7 @@ const SlaIndicator = ({
   if (sla === "paused") {
     return (
       <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-slate-400"
-          aria-hidden="true"
-        />
+        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" aria-hidden="true" />
         SLA Paused
       </span>
     );
@@ -313,10 +296,14 @@ const StagePill = ({ status }: { status: string }) => {
 };
 
 export default function PipelinePage() {
-  const { user, role, companyId, activeWorkspace, employeeId } =
-    useAuthStore();
-  const { employees, companies, agreementTemplates, fetchAllData } =
-    useDataStore();
+  const { user, role, companyId, activeWorkspace, employeeId } = useAuthStore();
+  const {
+    employees,
+    companies,
+    masterContacts,
+    agreementTemplates,
+    fetchAllData,
+  } = useDataStore();
 
   const isAdmin = role === "admin";
   const isHead = role === "head";
@@ -336,8 +323,6 @@ export default function PipelinePage() {
     ? Number(companyId)
     : null;
 
-  // Parent Company 'head' rolls down across child sub-brands;
-  // ops_manager stays strictly isolated to their assigned company.
   const scopeCompanyIds = useMemo<number[]>(() => {
     if (isGlobalAdminView || isMarketing) return [];
     if (scopeRootId == null) return [];
@@ -346,7 +331,14 @@ export default function PipelinePage() {
 
   const scopeKey = scopeCompanyIds.join(",");
 
-  // Active companies only for new-lead intake & handoff target dropdowns
+  const masterContactById = useMemo(() => {
+    const map = new Map<string, MasterContactMeta>();
+    for (const mc of (masterContacts || []) as MasterContactMeta[]) {
+      if (mc?.id) map.set(mc.id, mc);
+    }
+    return map;
+  }, [masterContacts]);
+
   const activeCompanies = useMemo(
     () => companies.filter((c: any) => c.status === "active"),
     [companies]
@@ -395,7 +387,6 @@ export default function PipelinePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // Navigation & Filters
   const [tab, setTab] = useState<PipelineTab>("active");
   const [view, setView] = useState<"board" | "list">("board");
   const [search, setSearch] = useState("");
@@ -406,7 +397,6 @@ export default function PipelinePage() {
   const [slaOnly, setSlaOnly] = useState(false);
   const [showFiltersMobile, setShowFiltersMobile] = useState(false);
 
-  // Detail / Intake Drawer
   const [editing, setEditing] = useState<Partial<Lead> | null>(null);
   const [roiViewing, setRoiViewing] = useState<MarketingRoiRow | null>(null);
   const [initialLeadSnapshot, setInitialLeadSnapshot] = useState<string | null>(
@@ -416,7 +406,6 @@ export default function PipelinePage() {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Convert to Project Modal
   const [convertModalLead, setConvertModalLead] = useState<Lead | null>(null);
   const [convertError, setConvertError] = useState("");
   const [convertForm, setConvertForm] = useState({
@@ -428,7 +417,6 @@ export default function PipelinePage() {
     due_date: "",
   });
 
-  // Cross-Company Handoff Modal
   const [handoffModalLead, setHandoffModalLead] = useState<Lead | null>(null);
   const [handoffError, setHandoffError] = useState("");
   const [handoffTargetCompany, setHandoffTargetCompany] = useState("");
@@ -470,6 +458,8 @@ export default function PipelinePage() {
           company_id: r.company_id,
           company_name: r.company_name,
           customer_id: null,
+          master_contact_id: null,
+          phone_normalized: null,
           parent_lead_id: null,
           title: null,
           contact_name: null,
@@ -572,7 +562,6 @@ export default function PipelinePage() {
           ))
     );
 
-  // Metrics & Tab counts
   const openLeads = useMemo(() => leads.filter(isOpenLead), [leads]);
   const closedLeads = useMemo(
     () => leads.filter((l) => !isOpenLead(l)),
@@ -639,13 +628,19 @@ export default function PipelinePage() {
           l.loss_reason,
         ].some((v) => (v || "").toLowerCase().includes(query));
       }
+      const mc = l.master_contact_id
+        ? masterContactById.get(l.master_contact_id)
+        : undefined;
       return [
         l.title,
         l.contact_name,
         l.phone,
+        l.phone_normalized,
         l.location,
         l.notes,
         compLabel,
+        mc?.contact_tag,
+        mc?.zac_designation,
       ].some((v) => (v || "").toLowerCase().includes(query));
     });
   }, [
@@ -659,6 +654,7 @@ export default function PipelinePage() {
     query,
     isMarketing,
     companies,
+    masterContactById,
   ]);
 
   const visibleBoardStages = stageFilter ? [stageFilter] : tabStages;
@@ -672,6 +668,10 @@ export default function PipelinePage() {
 
   const isNew = Boolean(editing && !editing.id);
   const savedLead = leads.find((l) => l.id === editing?.id);
+  const editingMasterContact =
+    !isMarketing && savedLead?.master_contact_id
+      ? masterContactById.get(savedLead.master_contact_id) || null
+      : null;
   const locked = !isAdmin && !!savedLead?.project_id;
   const hasLeadChanges = useMemo(() => {
     if (!editing || initialLeadSnapshot === null) return false;
@@ -688,8 +688,6 @@ export default function PipelinePage() {
     [isMarketing, leads, savedLead]
   );
 
-  // Company dropdown options inside the drawer:
-  // New leads only show active companies; historical edits keep the existing company visible.
   const drawerCompanyOptions = useMemo(() => {
     const base = [...intakeCompanies];
     if (
@@ -767,8 +765,6 @@ export default function PipelinePage() {
       return;
     }
 
-    // Marketing Central: editable only for own leads still in new_lead;
-    // otherwise open sanitized read-only Ad ROI drawer.
     if (isMarketing) {
       if (lead.is_mine && lead.status === "new_lead") {
         setOpeningLeadId(lead.id);
@@ -867,12 +863,10 @@ export default function PipelinePage() {
     }
     if (!editing.company_id) return setFormError("Select an active company.");
 
-    // Marketing Central: strict intake/new_lead-only path matching RLS & guard_lead
     if (isMarketing) {
       setBusy(true);
       try {
         if (editing.id) {
-          // Do NOT include company_id, status, assigned_to, or SLA columns on UPDATE
           const { error: updErr } = await supabase
             .from("leads")
             .update({
@@ -1000,6 +994,7 @@ export default function PipelinePage() {
       if (deleteError) throw deleteError;
       closeDrawer();
       await load();
+      void fetchAllData?.();
       showNotice("Lead deleted.");
     } catch (err: any) {
       setFormError(err.message || "Could not delete lead.");
@@ -1112,6 +1107,7 @@ export default function PipelinePage() {
       setHandoffTargetCompany("");
       setHandoffNotes("");
       await load();
+      await fetchAllData?.();
       showNotice("Internal sub-lead created.");
     } catch (err: any) {
       setHandoffError(err.message || "Could not create handoff lead.");
@@ -1124,14 +1120,14 @@ export default function PipelinePage() {
 
   if (isStaff) {
     return (
-      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+      <div className="mx-auto my-20 max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#eff5ff] text-[#1f2f7a]">
           <Lock className="h-5 w-5" />
         </div>
-        <h2 className="text-lg font-bold text-slate-900">
+        <h2 className="text-base font-bold text-[#0f172a]">
           Lead Pipeline Restricted
         </h2>
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-1.5 text-sm text-slate-500">
           Lead intake and pipeline management are handled by Global Admins,
           Company Leads, Ops Managers, and Central Marketing. Check your Tasks
           page for assigned work.
@@ -1152,7 +1148,6 @@ export default function PipelinePage() {
     const compName = companyNameOf(l.company_id, l.company_name);
     const isOpening = openingLeadId === l.id;
 
-    // Sanitized card for Central Marketing (ZERO phone, email, name, location, or notes)
     if (isMarketing) {
       const canEditThis = Boolean(l.is_mine && l.status === "new_lead");
       return (
@@ -1167,32 +1162,28 @@ export default function PipelinePage() {
               void openDrawer(l);
             }
           }}
-          className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-blue-300/80 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/30"
+          className="flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h3 className="truncate text-[15px] font-bold text-[#0f172a]">
                 {compName || `Company #${l.company_id}`}
               </h3>
-              <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500">
                 Lead #{l.id} · {SOURCE_LABELS[l.source || "manual"] || "Manual"}
               </p>
             </div>
-            {l.source === "radix_app" ? (
-              <RadixBadge isIbp={l.is_ibp} />
-            ) : showStage ? (
-              <StagePill status={l.status} />
-            ) : null}
+            {showStage && <StagePill status={l.status} />}
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {canEditThis ? (
-              <span className="rounded-md bg-[#eff5ff] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1d4ed8]">
-                Editable (My New Lead)
+              <span className="rounded-full border border-[#dbeafe] bg-[#eff5ff] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#1d4ed8]">
+                Editable
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <Lock size={10} /> ROI View-Only
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <Lock size={10} /> View-Only
               </span>
             )}
             {isOpening && (
@@ -1201,7 +1192,7 @@ export default function PipelinePage() {
           </div>
 
           {l.status === "lost" && l.loss_reason && (
-            <p className="mt-2.5 line-clamp-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+            <p className="mt-2.5 line-clamp-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
               {l.loss_reason}
             </p>
           )}
@@ -1211,7 +1202,7 @@ export default function PipelinePage() {
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Est. Value
               </p>
-              <p className="mt-0.5 text-[16px] font-bold tabular-nums text-[#0f172a]">
+              <p className="mt-0.5 text-[15px] font-bold tabular-nums text-[#0f172a]">
                 {money(l.expected_value)}
               </p>
             </div>
@@ -1225,6 +1216,11 @@ export default function PipelinePage() {
 
     const liveSla = computeLiveSla(l);
     const waUrl = buildWhatsAppUrl(l, compName);
+    const mc = l.master_contact_id
+      ? masterContactById.get(l.master_contact_id)
+      : undefined;
+    const isCrossCompany = Boolean(mc && mc.company_count > 1);
+    const tagMeta = mc ? CONTACT_TAG_META[mc.contact_tag] : null;
     const isOverdueBorder =
       liveSla === "red_24h"
         ? "border-rose-300"
@@ -1244,7 +1240,7 @@ export default function PipelinePage() {
             void openDrawer(l);
           }
         }}
-        className={`group flex cursor-pointer flex-col rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-blue-300/80 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f2f7a]/30 ${isOverdueBorder}`}
+        className={`flex cursor-pointer flex-col rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 ${isOverdueBorder}`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -1272,47 +1268,42 @@ export default function PipelinePage() {
             </div>
           </div>
 
-          {l.source === "radix_app" ? (
-            <RadixBadge isIbp={l.is_ibp} />
-          ) : showStage ? (
-            <StagePill status={l.status} />
-          ) : null}
+          {showStage && <StagePill status={l.status} />}
         </div>
 
-        {showStage && l.source === "radix_app" && (
-          <div className="mt-2">
-            <StagePill status={l.status} />
+        {(tagMeta && mc?.contact_tag !== "EXTERNAL_CLIENT") || isCrossCompany ? (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            {tagMeta && mc?.contact_tag !== "EXTERNAL_CLIENT" && (
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tagMeta.cls}`}
+              >
+                {tagMeta.label}
+              </span>
+            )}
+            {isCrossCompany && (
+              <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                Cross-Company · {mc?.company_count}
+              </span>
+            )}
           </div>
-        )}
+        ) : null}
 
-        <div className="mt-3.5 space-y-1.5 text-[13px] text-slate-600">
+        <div className="mt-3 space-y-1 text-xs text-slate-600">
           {compName && (
             <p className="flex items-center gap-2 truncate">
-              <Building2
-                size={14}
-                className="shrink-0 text-slate-400"
-                aria-hidden="true"
-              />
+              <Building2 size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
               <span className="truncate">{compName}</span>
             </p>
           )}
           {l.location && (
             <p className="flex items-center gap-2 truncate">
-              <MapPin
-                size={14}
-                className="shrink-0 text-slate-400"
-                aria-hidden="true"
-              />
+              <MapPin size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
               <span className="truncate">{l.location}</span>
             </p>
           )}
           {l.status === "on_hold" && l.reopen_date && (
-            <p className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-              <CalendarClock
-                size={14}
-                className="shrink-0 text-slate-500"
-                aria-hidden="true"
-              />
+            <p className="flex items-center gap-2 font-semibold text-slate-700">
+              <CalendarClock size={13} className="shrink-0 text-slate-500" aria-hidden="true" />
               Re-opens {formatDate(l.reopen_date)}
             </p>
           )}
@@ -1323,7 +1314,7 @@ export default function PipelinePage() {
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Est. Value
             </p>
-            <p className="mt-0.5 text-[16px] font-bold tabular-nums text-[#0f172a]">
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums text-[#0f172a]">
               {money(l.expected_value)}
             </p>
           </div>
@@ -1335,9 +1326,9 @@ export default function PipelinePage() {
                 onClick={(e) => e.stopPropagation()}
                 aria-label={`Call ${l.contact_name || l.phone}`}
                 title={`Call ${l.phone}`}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#f8fafc] text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
               >
-                <Phone size={15} />
+                <Phone size={14} />
               </a>
             )}
             {waUrl && (
@@ -1347,10 +1338,10 @@ export default function PipelinePage() {
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
                 aria-label={`WhatsApp ${l.contact_name || l.phone}`}
-                title="Open WhatsApp with company greeting"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+                title="Open WhatsApp"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
               >
-                <MessageCircle size={15} />
+                <MessageCircle size={14} />
               </a>
             )}
           </div>
@@ -1361,19 +1352,6 @@ export default function PipelinePage() {
 
   return (
     <section className="mx-auto w-full max-w-[1400px] space-y-6 pb-8 text-[#0f172a]">
-      <style>{`
-        @keyframes lead-drawer-in {
-          from { opacity: 0; transform: translateX(20px); }
-          to { opacity: 1; transform: translateX(0); }
-        }
-        dialog[open].lead-drawer {
-          animation: lead-drawer-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        @media (prefers-reduced-motion: reduce) {
-          dialog[open].lead-drawer { animation: none; }
-        }
-      `}</style>
-
       {notice && (
         <div
           role="status"
@@ -1404,7 +1382,7 @@ export default function PipelinePage() {
           <div
             role="group"
             aria-label="Layout view"
-            className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs"
+            className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
           >
             <button
               type="button"
@@ -1444,18 +1422,10 @@ export default function PipelinePage() {
       </header>
 
       <div className="flex flex-col gap-3 border-b border-slate-200 pb-0 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex gap-6 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[
-            {
-              id: "active" as const,
-              label: "Active Leads",
-              count: openLeads.length,
-            },
-            {
-              id: "closed" as const,
-              label: "Converted & Lost",
-              count: closedLeads.length,
-            },
+            { id: "active" as const, label: "Active Leads", count: openLeads.length },
+            { id: "closed" as const, label: "Converted & Lost", count: closedLeads.length },
             { id: "all" as const, label: "All Stages", count: leads.length },
           ].map((item) => {
             const active = tab === item.id;
@@ -1466,9 +1436,7 @@ export default function PipelinePage() {
                 aria-pressed={active}
                 onClick={() => switchTab(item.id)}
                 className={`relative inline-flex items-center gap-2 whitespace-nowrap pb-3.5 text-sm font-bold transition ${
-                  active
-                    ? "text-[#142352]"
-                    : "text-slate-500 hover:text-slate-800"
+                  active ? "text-[#142352]" : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <span>{item.label}</span>
@@ -1553,11 +1521,11 @@ export default function PipelinePage() {
               placeholder={
                 isMarketing
                   ? "Search by company, source, stage, or lead #..."
-                  : "Search by client name, phone, location, or company..."
+                  : "Search by client name, phone, location, tag, or company..."
               }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 outline-none sm:text-sm"
+              className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-3 text-base text-[#0f172a] placeholder:text-slate-400 outline-none sm:text-sm"
             />
           </div>
 
@@ -1789,11 +1757,7 @@ export default function PipelinePage() {
           </p>
           <div className="mt-5 flex justify-center gap-2">
             {leads.length > 0 && hasFilters ? (
-              <button
-                type="button"
-                className={btnSecondary}
-                onClick={resetFilters}
-              >
+              <button type="button" className={btnSecondary} onClick={resetFilters}>
                 Clear Filters
               </button>
             ) : (
@@ -1809,7 +1773,7 @@ export default function PipelinePage() {
           </div>
         </div>
       ) : view === "board" ? (
-        <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory [-ms-overflow-style:none] [scrollbar-width:thin]">
+        <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory [scrollbar-width:thin]">
           {visibleBoardStages.map((stage) => {
             const items = shown.filter((l) => l.status === stage);
             const stageSum = items.reduce(
@@ -1893,15 +1857,8 @@ export default function PipelinePage() {
                             : " · View-only"}
                         </p>
                       </td>
-                      <td className="px-3 py-4">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-slate-700">
-                            {SOURCE_LABELS[l.source || "manual"] || l.source}
-                          </span>
-                          {l.source === "radix_app" && (
-                            <RadixBadge isIbp={l.is_ibp} />
-                          )}
-                        </div>
+                      <td className="px-3 py-4 text-xs font-semibold text-slate-700">
+                        {SOURCE_LABELS[l.source || "manual"] || l.source}
                       </td>
                       <td className="px-3 py-4">
                         <StagePill status={l.status} />
@@ -1936,6 +1893,10 @@ export default function PipelinePage() {
                     const liveSla = computeLiveSla(l);
                     const compName = companyNameOf(l.company_id);
                     const waUrl = buildWhatsAppUrl(l, compName);
+                    const mc = l.master_contact_id
+                      ? masterContactById.get(l.master_contact_id)
+                      : undefined;
+                    const tagMeta = mc ? CONTACT_TAG_META[mc.contact_tag] : null;
 
                     return (
                       <tr
@@ -1944,12 +1905,21 @@ export default function PipelinePage() {
                         className="cursor-pointer transition hover:bg-[#f8fafc]"
                       >
                         <td className="py-4 pl-5 pr-3">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-[#0f172a]">
                               {l.contact_name || l.title}
                             </span>
-                            {l.source === "radix_app" && (
-                              <RadixBadge isIbp={l.is_ibp} />
+                            {tagMeta && mc?.contact_tag !== "EXTERNAL_CLIENT" && (
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tagMeta.cls}`}
+                              >
+                                {tagMeta.label}
+                              </span>
+                            )}
+                            {mc && mc.company_count > 1 && (
+                              <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                                Cross-Company · {mc.company_count}
+                              </span>
                             )}
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500">
@@ -1987,9 +1957,9 @@ export default function PipelinePage() {
                                 href={`tel:${l.phone}`}
                                 onClick={(e) => e.stopPropagation()}
                                 aria-label={`Call ${l.contact_name || l.phone}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-blue-300 hover:bg-[#eff5ff] hover:text-[#1f2f7a]"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
                               >
-                                <Phone size={15} />
+                                <Phone size={14} />
                               </a>
                             )}
                             {waUrl && (
@@ -1998,18 +1968,13 @@ export default function PipelinePage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                aria-label={`WhatsApp ${
-                                  l.contact_name || l.phone
-                                }`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
+                                aria-label={`WhatsApp ${l.contact_name || l.phone}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
                               >
-                                <MessageCircle size={15} />
+                                <MessageCircle size={14} />
                               </a>
                             )}
-                            <ChevronRight
-                              size={16}
-                              className="ml-1 text-slate-300"
-                            />
+                            <ChevronRight size={16} className="ml-1 text-slate-300" />
                           </div>
                         </td>
                       </tr>
@@ -2034,21 +1999,16 @@ export default function PipelinePage() {
             e.preventDefault();
             closeDrawer();
           }}
-          className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[460px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-[2px]"
+          className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-[460px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35"
         >
           <div className="flex h-full flex-col">
             <header className="shrink-0 border-b border-slate-200 px-5 py-5 sm:px-6 flex items-start justify-between gap-3">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-bold text-[#0f172a]">
-                    Lead #{roiViewing.id}
-                  </h2>
-                  {roiViewing.source === "radix_app" && (
-                    <RadixBadge isIbp={roiViewing.is_ibp} large />
-                  )}
-                </div>
-                <p className="mt-1 text-xs font-medium text-slate-500">
-                  Ad ROI View · Non-sensitive status only
+                <h2 className="text-xl font-bold text-[#0f172a]">
+                  Lead #{roiViewing.id}
+                </h2>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                  Ad ROI View · Status only
                 </p>
               </div>
               <button
@@ -2062,7 +2022,7 @@ export default function PipelinePage() {
             </header>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
-              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs font-medium text-slate-600">
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#f8fafc] px-4 py-3 text-xs text-slate-600">
                 <Lock size={14} className="shrink-0 text-slate-500" />
                 Client phone, email, and internal notes are restricted. Leads
                 become view-only once picked up past New Lead.
@@ -2151,7 +2111,7 @@ export default function PipelinePage() {
             e.preventDefault();
             if (!busy) closeDrawer();
           }}
-          className="lead-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-[540px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-[2px]"
+          className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-[540px] overflow-hidden border-l border-slate-200 bg-white p-0 text-[#0f172a] shadow-2xl backdrop:bg-slate-950/35"
         >
           <form
             onSubmit={handleSaveLead}
@@ -2161,22 +2121,13 @@ export default function PipelinePage() {
             <header className="shrink-0 border-b border-slate-200 px-5 py-5 sm:px-6">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate text-xl font-bold text-[#0f172a]">
-                      {isNew
-                        ? "New Lead"
-                        : editing.contact_name || editing.title}
-                    </h2>
-                    {editing.source === "radix_app" && (
-                      <RadixBadge isIbp={editing.is_ibp} large />
-                    )}
-                  </div>
+                  <h2 className="truncate text-xl font-bold text-[#0f172a]">
+                    {isNew ? "New Lead" : editing.contact_name || editing.title}
+                  </h2>
                   <p className="mt-1 text-xs font-medium text-slate-500">
                     {isNew
-                      ? "Phone number auto-links to the Master Client database."
-                      : `Lead #${editing.id} · ${companyNameOf(
-                          editing.company_id
-                        )}${
+                      ? "Phone number is normalized and linked to the Master Client Database."
+                      : `Lead #${editing.id} · ${companyNameOf(editing.company_id)}${
                           editing.parent_lead_id
                             ? ` · From Lead #${editing.parent_lead_id}`
                             : ""
@@ -2188,18 +2139,42 @@ export default function PipelinePage() {
                   aria-label="Close"
                   disabled={busy}
                   onClick={closeDrawer}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
                 >
                   <X size={17} />
                 </button>
               </div>
+
+              {editingMasterContact && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      CONTACT_TAG_META[editingMasterContact.contact_tag].cls
+                    }`}
+                  >
+                    {CONTACT_TAG_META[editingMasterContact.contact_tag].label}
+                    {editingMasterContact.contact_tag === "ZAC_INHOUSE" &&
+                    editingMasterContact.zac_designation
+                      ? ` · ${editingMasterContact.zac_designation}`
+                      : ""}
+                  </span>
+                  {editingMasterContact.company_count > 1 && (
+                    <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                      Cross-Company · {editingMasterContact.company_count} companies
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {editingMasterContact.phone_normalized}
+                  </span>
+                </div>
+              )}
 
               {!isNew && !isMarketing && savedLead && (
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {savedLead.phone && (
                     <a
                       href={`tel:${savedLead.phone}`}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
                       <Phone size={13} /> Call
                     </a>
@@ -2212,7 +2187,7 @@ export default function PipelinePage() {
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
                     >
                       <MessageCircle size={13} /> WhatsApp
                     </a>
@@ -2226,7 +2201,7 @@ export default function PipelinePage() {
                         setHandoffTargetCompany("");
                         setHandoffNotes("");
                       }}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-blue-200 bg-[#eff5ff] px-3.5 text-xs font-semibold text-[#1f2f7a] transition hover:bg-blue-100/70"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#dbeafe] bg-[#eff5ff] px-3.5 text-xs font-semibold text-[#1f2f7a] transition hover:bg-blue-100/70"
                     >
                       <ArrowRightLeft size={13} /> Cross-Company Handoff
                     </button>
@@ -2245,7 +2220,7 @@ export default function PipelinePage() {
               )}
 
               {isMarketing && !isNew && (
-                <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-[#eff5ff] px-4 py-3 text-xs font-medium text-[#142352]">
+                <div className="flex items-center gap-2 rounded-xl border border-[#dbeafe] bg-[#eff5ff] px-4 py-3 text-xs font-medium text-[#142352]">
                   Editable while in <strong>New Lead</strong>. Once an Ops
                   Manager moves this stage, it locks to read-only status.
                 </div>
@@ -2255,13 +2230,13 @@ export default function PipelinePage() {
                 !isMarketing &&
                 canManageOps &&
                 editing.status === "agreement_pending" && (
-                  <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-[#eff5ff] p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-3 rounded-2xl border border-[#dbeafe] bg-[#eff5ff] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-xs font-bold text-[#142352]">
                         Client Agreement Ready
                       </p>
                       <p className="mt-0.5 text-xs text-slate-600">
-                        Generate an OTP verification agreement for this client.
+                        Generate an agreement draft for this client.
                       </p>
                     </div>
                     <button
@@ -2270,7 +2245,7 @@ export default function PipelinePage() {
                       onClick={() => void handleGenerateOtpAgreement()}
                       className={btnPrimary}
                     >
-                      <FileSignature size={15} /> Generate OTP Agreement
+                      <FileSignature size={14} /> Generate Agreement
                     </button>
                   </div>
                 )}
@@ -2432,12 +2407,9 @@ export default function PipelinePage() {
                   )}
 
                   {editing.status === "on_hold" && (
-                    <label
-                      className={`${labelCls} sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3`}
-                    >
+                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3`}>
                       <span className="text-amber-900">
-                        Re-open Date * (SLA pauses and lead returns to
-                        Negotiation on this date)
+                        Re-open Date * (SLA pauses until this date)
                       </span>
                       <input
                         className={inputCls}
@@ -2452,9 +2424,7 @@ export default function PipelinePage() {
                   )}
 
                   {editing.status === "lost" && (
-                    <label
-                      className={`${labelCls} sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3`}
-                    >
+                    <label className={`${labelCls} sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3`}>
                       <span className="text-rose-900">Loss Reason *</span>
                       <input
                         className={inputCls}
@@ -2493,7 +2463,7 @@ export default function PipelinePage() {
                         key={child.id}
                         type="button"
                         onClick={() => void openDrawer(child)}
-                        className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-blue-300"
+                        className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-slate-300"
                       >
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-[#0f172a]">
@@ -2512,14 +2482,14 @@ export default function PipelinePage() {
               )}
             </div>
 
-            <footer className="shrink-0 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+            <footer className="shrink-0 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 sm:px-6">
               {formError && (
                 <p
                   role="alert"
-                  className="mb-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
+                  className="mb-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700"
                 >
-                  <AlertCircle size={14} className="shrink-0" />
-                  {formError}
+                  <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                  <span>{formError}</span>
                 </p>
               )}
 
@@ -2591,7 +2561,7 @@ export default function PipelinePage() {
                           openConvertModal(savedLead, snapshot);
                         }}
                       >
-                        <FolderPlus size={15} /> Convert to Project
+                        <FolderPlus size={14} /> Convert to Project
                       </button>
                     )}
 
@@ -2601,11 +2571,7 @@ export default function PipelinePage() {
                       className={btnPrimary}
                       disabled={busy || !hasLeadChanges}
                     >
-                      {busy
-                        ? "Saving..."
-                        : isNew
-                        ? "Save Lead"
-                        : "Save Changes"}
+                      {busy ? "Saving..." : isNew ? "Save Lead" : "Save Changes"}
                     </button>
                   )}
                 </div>
@@ -2621,13 +2587,13 @@ export default function PipelinePage() {
           role="dialog"
           aria-modal="true"
           aria-label="Convert Lead to Project"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/35 p-0 sm:items-center sm:p-4"
           onClick={() => !busy && setConvertModalLead(null)}
         >
           <form
             onSubmit={handleConvertSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2635,8 +2601,7 @@ export default function PipelinePage() {
                   Convert to Project
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Enter full project scope, contract value, advance received,
-                  and dates.
+                  Enter project scope, contract value, advance received, and dates.
                 </p>
               </div>
               <button
@@ -2713,10 +2678,7 @@ export default function PipelinePage() {
                   className={inputCls}
                   value={convertForm.start_date}
                   onChange={(e) =>
-                    setConvertForm({
-                      ...convertForm,
-                      start_date: e.target.value,
-                    })
+                    setConvertForm({ ...convertForm, start_date: e.target.value })
                   }
                 />
               </label>
@@ -2777,13 +2739,13 @@ export default function PipelinePage() {
           role="dialog"
           aria-modal="true"
           aria-label="Cross-Company Handoff"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/35 p-0 sm:items-center sm:p-4"
           onClick={() => !busy && setHandoffModalLead(null)}
         >
           <form
             onSubmit={handleHandoffSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:rounded-3xl sm:p-6 space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

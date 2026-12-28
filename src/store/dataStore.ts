@@ -10,6 +10,7 @@ interface DataState {
   reports: any[];
   employees: any[];
   customers: any[];
+  masterContacts: any[];
   invoices: any[];
   invoiceItems: any[];
   invoicePayments: any[];
@@ -47,6 +48,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   reports: [],
   employees: [],
   customers: [],
+  masterContacts: [],
   invoices: [],
   invoiceItems: [],
   invoicePayments: [],
@@ -125,8 +127,6 @@ export const useDataStore = create<DataState>((set, get) => ({
         : null;
 
     try {
-      // Load companies & dynamic workspace types first so parent-child roll-up
-      // and finance permission scopes are exact
       const [companiesRes, businessTypesRes] = await Promise.all([
         supabase.from("companies").select("*").order("name", { ascending: true }),
         supabase
@@ -142,8 +142,6 @@ export const useDataStore = create<DataState>((set, get) => ({
         console.error("Error fetching companies:", companiesRes.error.message);
       }
 
-      // Parent Company 'head' rolls down across child sub-brands;
-      // ops_manager and staff stay isolated to their assigned company
       let scopeCompanyIds: number[] | null = null;
       if (targetCompanyId != null) {
         scopeCompanyIds = isHead
@@ -154,7 +152,6 @@ export const useDataStore = create<DataState>((set, get) => ({
       const compMap = new Map<number, any>();
       for (const c of companies) compMap.set(Number(c.id), c);
 
-      // Finance access per company (strictly gated by allow_head_finance)
       const allowedFinanceCompanyIds: number[] = isAdmin
         ? []
         : isHead && scopeCompanyIds
@@ -170,7 +167,6 @@ export const useDataStore = create<DataState>((set, get) => ({
             ? allowedFinanceCompanyIds.length > 0
             : permissions?.canViewFinancials !== false));
 
-      // --- Core Queries ---
       let projectsPromise: any = emptyResult;
       if (canManageOps) {
         let q = supabase.from("projects").select("*");
@@ -193,8 +189,6 @@ export const useDataStore = create<DataState>((set, get) => ({
         ? emptyResult
         : supabase.from("project_reports").select("*");
 
-      // Employees: admin reads explicit safe columns (never password);
-      // all other roles read sanitized employees_public view + role rows merged in JS
       const employeesPromise = isAdmin
         ? supabase
             .from("employees")
@@ -213,6 +207,13 @@ export const useDataStore = create<DataState>((set, get) => ({
         if (scopeCompanyIds) q = q.in("company_id", scopeCompanyIds);
         customersPromise = q;
       }
+
+      const masterContactsPromise = canManageOps
+        ? supabase
+            .from("master_contacts_summary")
+            .select("*")
+            .order("updated_at", { ascending: false })
+        : emptyResult;
 
       const messagesPromise = supabase
         .from("messages")
@@ -259,7 +260,6 @@ export const useDataStore = create<DataState>((set, get) => ({
             .limit(50)
         : emptyResult;
 
-      // --- Finance & Reconciliation Queries ---
       let invoicesPromise: any = emptyResult;
       let invoiceItemsPromise: any = emptyResult;
       if (canViewGroupInvoices) {
@@ -336,6 +336,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         empRes,
         empRolesRes,
         customersRes,
+        masterContactsRes,
         messagesRes,
         announcementsRes,
         allocationsRes,
@@ -357,6 +358,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         employeesPromise,
         empRolesPromise,
         customersPromise,
+        masterContactsPromise,
         messagesPromise,
         announcementsQuery,
         allocationsPromise,
@@ -400,6 +402,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         reports: reportsRes.data || [],
         employees: mergedEmployees,
         customers: customersRes.data || [],
+        masterContacts: masterContactsRes.data || [],
         messages: messagesRes.data || [],
         announcements: announcementsRes.data || [],
         projectAllocations: allocationsRes.data || [],

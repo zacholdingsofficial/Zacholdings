@@ -36,6 +36,8 @@ import { supabase } from "../supabase";
 const iconButton =
   "inline-grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-blue-50 hover:text-blue-800 disabled:opacity-40";
 
+const hideScrollbar = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
 function formatRelativeTime(iso?: string) {
   if (!iso) return "";
   const ms = Date.now() - new Date(iso).getTime();
@@ -165,7 +167,6 @@ export default function AppLayout() {
   const safeNotifications = notifications || [];
   const unreadNotifs = safeNotifications.filter((n: any) => !n.is_read).length;
 
-  // Dynamic finance visibility: respects allow_head_finance across Parent head subtree
   const canShowFinance = useMemo(() => {
     if (admin) return true;
     if (!isHead) return false;
@@ -424,24 +425,6 @@ export default function AppLayout() {
     </NavLink>
   ));
 
-  const notificationsRow = (
-    <button
-      type="button"
-      onClick={openNotifications}
-      className="mx-3 mb-2 flex min-h-11 items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-900"
-    >
-      <span className="flex items-center gap-2.5">
-        <Bell size={17} aria-hidden="true" />
-        Alerts
-      </span>
-      {unreadNotifs > 0 && (
-        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">
-          {unreadNotifs > 99 ? "99+" : unreadNotifs}
-        </span>
-      )}
-    </button>
-  );
-
   const account = (
     <div className="mt-auto grid gap-3 border-t border-slate-200 p-4">
       <div className="flex items-center gap-3">
@@ -495,7 +478,7 @@ export default function AppLayout() {
         <section aria-labelledby="setup-title" className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
           <h1 id="setup-title" className="text-2xl font-bold">Configure your workspaces</h1>
           <p className="my-3 text-sm text-slate-600">Choose an operating framework for each company.</p>
-          <div className="grid max-h-[45dvh] gap-3 overflow-y-auto">
+          <div className={`grid max-h-[45dvh] gap-3 overflow-y-auto ${hideScrollbar}`}>
             {unclassified.map((item) => (
               <label key={item.id} className="grid gap-2 rounded-xl border border-slate-200 p-3 text-sm font-semibold">
                 {item.name}
@@ -565,13 +548,10 @@ export default function AppLayout() {
                 <ArrowLeft size={17} />
               </button>
             </div>
-            <nav aria-label="Desktop navigation" className="grid content-start gap-1 overflow-y-auto px-3 pb-3">
+            <nav aria-label="Desktop navigation" className={`grid content-start gap-1 overflow-y-auto px-3 pb-3 ${hideScrollbar}`}>
               {navigation}
             </nav>
-            <div className="mt-auto">
-              {!dashboard && notificationsRow}
-              {account}
-            </div>
+            <div className="mt-auto">{account}</div>
           </aside>
         )}
 
@@ -591,7 +571,7 @@ export default function AppLayout() {
             </button>
             <nav
               aria-label="Compact desktop navigation"
-              className="mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-2 py-1"
+              className={`mt-3 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-2 py-1 ${hideScrollbar}`}
             >
               {links.map(({ to, label, icon: Icon }) => (
                 <NavLink
@@ -697,20 +677,9 @@ export default function AppLayout() {
                 <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" size={22} /> Loading workspace…
               </div>
             ) : (
-              <>
-                {isLoading && (
-                  <span
-                    role="status"
-                    aria-label="Refreshing workspace"
-                    className="pointer-events-none absolute right-4 top-3 z-10 rounded-full bg-white p-2 shadow"
-                  >
-                    <LoaderCircle className="animate-spin text-blue-800 motion-reduce:animate-none" size={16} />
-                  </span>
-                )}
-                <div key={pathname}>
-                  <Outlet />
-                </div>
-              </>
+              <div key={pathname}>
+                <Outlet />
+              </div>
             )}
           </main>
 
@@ -778,10 +747,9 @@ export default function AppLayout() {
                     <X size={19} />
                   </button>
                 </div>
-                <nav aria-label="All pages" className="grid gap-1 overflow-y-auto p-3">
+                <nav aria-label="All pages" className={`grid gap-1 overflow-y-auto p-3 ${hideScrollbar}`}>
                   {navigation}
                 </nav>
-                {notificationsRow}
                 {account}
               </motion.aside>
             </motion.div>
@@ -837,7 +805,7 @@ export default function AppLayout() {
                   </div>
                 </header>
 
-                <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-3">
+                <div className={`min-h-0 flex-1 overflow-y-auto bg-slate-50 p-3 ${hideScrollbar}`}>
                   {safeNotifications.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center p-8 text-center">
                       <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-400">
@@ -945,7 +913,7 @@ export default function AppLayout() {
                   </button>
                 </header>
 
-                <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
+                <div className={`min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4 ${hideScrollbar}`}>
                   {contact ? (
                     <div className="grid gap-2">
                       {conversation.length === 0 && <p className="text-sm text-slate-500">Start a conversation.</p>}
