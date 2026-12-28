@@ -144,6 +144,7 @@ export default function AppLayout() {
   const [classifications, setClassifications] = useState<Record<number, string>>({});
   const [configuring, setConfiguring] = useState(false);
   const [configurationError, setConfigurationError] = useState("");
+  const lastSyncRef = useRef<number>(0);
 
   const admin = role === "admin";
   const isHead = role === "head";
@@ -262,8 +263,76 @@ export default function AppLayout() {
   const canSend = Boolean(contact && employeeId != null && text.trim() && !sending);
 
   useEffect(() => {
+    lastSyncRef.current = Date.now();
     void fetchAllData();
   }, [activeWorkspace, role, companyId, employeeId, fetchAllData]);
+
+  // Live auto-refresh via Supabase Realtime + tab focus / visibility sync
+  useEffect(() => {
+    if (!user) return;
+
+    let debounceTimer: number | undefined;
+
+    const triggerSync = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSyncRef.current < 4000) return;
+      lastSyncRef.current = now;
+      void fetchAllData();
+      window.dispatchEvent(new Event("zac-data-sync"));
+    };
+
+    const scheduleRealtimeSync = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => triggerSync(true), 600);
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        triggerSync(false);
+      }
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        triggerSync(false);
+      }
+    }, 60000);
+
+    const channel = supabase
+      .channel("zac-live-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "client_agreements" },
+        scheduleRealtimeSync
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "project_tasks" },
+        scheduleRealtimeSync
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "leads" },
+        scheduleRealtimeSync
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications" },
+        scheduleRealtimeSync
+      )
+      .subscribe();
+
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      window.clearInterval(pollInterval);
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      void supabase.removeChannel(channel);
+    };
+  }, [user, fetchAllData]);
 
   useEffect(() => {
     const incoming = messages.find(
@@ -341,7 +410,9 @@ export default function AppLayout() {
     if (!n.is_read) void markNotificationRead(n.id);
     setNotifOpen(false);
     const type = String(n.type || "");
-    if (n.entity_type === "lead" || type.includes("lead") || type.startsWith("sla_")) {
+    if (n.entity_type === "agreement") {
+      navigate(canManageOps ? "/agreements" : "/dashboard");
+    } else if (n.entity_type === "lead" || type.includes("lead") || type.startsWith("sla_")) {
       navigate(isStaff ? "/dashboard" : "/pipeline");
     } else if (n.entity_type === "task" || type.startsWith("task_")) {
       navigate(isMarketing ? "/dashboard" : "/tasks");

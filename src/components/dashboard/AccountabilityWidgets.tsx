@@ -100,13 +100,13 @@ export default function AccountabilityWidgets() {
   const [error, setError] = useState("");
 
   const fetchSummary = useCallback(
-    async (isManual = false) => {
+    async (isBackground = false) => {
       if (!isEligible) {
         setLoading(false);
         return;
       }
 
-      if (isManual) setRefreshing(true);
+      if (isBackground) setRefreshing(true);
       else setLoading(true);
       setError("");
 
@@ -131,6 +131,12 @@ export default function AccountabilityWidgets() {
   useEffect(() => {
     void fetchSummary(false);
   }, [fetchSummary, activeWorkspace]);
+
+  useEffect(() => {
+    const onSync = () => void fetchSummary(true);
+    window.addEventListener("zac-data-sync", onSync);
+    return () => window.removeEventListener("zac-data-sync", onSync);
+  }, [fetchSummary]);
 
   if (!isEligible) return null;
 
@@ -312,7 +318,7 @@ export default function AccountabilityWidgets() {
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
                       redSlaCount > 0
-                        ? "bg-rose-50 text-rose-700 border border-rose-200"
+                        ? "border border-rose-200 bg-rose-50 text-rose-700"
                         : "bg-slate-100 text-slate-600"
                     }`}
                   >
@@ -329,7 +335,7 @@ export default function AccountabilityWidgets() {
                 </div>
               </div>
 
-              <div className="flex-1 divide-y divide-slate-100 overflow-y-auto max-h-80">
+              <div className="max-h-80 flex-1 divide-y divide-slate-100 overflow-y-auto">
                 {slaLeads.length === 0 ? (
                   <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
                     <CheckCircle2 size={20} className="text-emerald-600" />
@@ -386,7 +392,13 @@ export default function AccountabilityWidgets() {
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#eff5ff] px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#1d4ed8]">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                      overdueTaskCount > 0
+                        ? "border border-rose-200 bg-rose-50 text-rose-700"
+                        : "bg-[#eff5ff] text-[#1d4ed8]"
+                    }`}
+                  >
                     {taskBottlenecks.length}
                   </span>
                   <button
@@ -416,7 +428,7 @@ export default function AccountabilityWidgets() {
                 </span>
               </div>
 
-              <div className="flex-1 divide-y divide-slate-100 overflow-y-auto max-h-72">
+              <div className="max-h-72 flex-1 divide-y divide-slate-100 overflow-y-auto">
                 {taskBottlenecks.length === 0 ? (
                   <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
                     <CheckCircle2 size={20} className="text-emerald-600" />
@@ -493,7 +505,7 @@ export default function AccountabilityWidgets() {
                 </span>
               </div>
 
-              <div className="flex-1 divide-y divide-slate-100 overflow-y-auto max-h-72">
+              <div className="max-h-72 flex-1 divide-y divide-slate-100 overflow-y-auto">
                 {compliance.blocked_staff.length === 0 ? (
                   <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
                     <CheckCircle2 size={20} className="text-emerald-600" />
