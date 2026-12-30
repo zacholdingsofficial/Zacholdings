@@ -1693,6 +1693,7 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="text"
+                            autoComplete="off"
                             value={formData.name}
                             onChange={(e) =>
                               setFormData({ ...formData, name: e.target.value })
@@ -1706,6 +1707,7 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="email"
+                            autoComplete="off"
                             value={formData.email}
                             onChange={(e) =>
                               setFormData({
@@ -1722,6 +1724,7 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="tel"
+                            autoComplete="off"
                             value={formData.phone}
                             onChange={(e) =>
                               setFormData({
@@ -1738,6 +1741,12 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="password"
+                            name="new-employee-password"
+                            autoComplete="new-password"
+                            readOnly
+                            onFocus={(e) =>
+                              e.currentTarget.removeAttribute("readOnly")
+                            }
                             placeholder={
                               selectedEmployee
                                 ? "Leave blank to keep..."
