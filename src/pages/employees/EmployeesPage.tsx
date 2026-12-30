@@ -41,16 +41,41 @@ type RoleDraft = {
   access_level: AccessLevel;
 };
 
+type EmployeeFormState = {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  is_active: boolean;
+  company_roles: RoleDraft[];
+};
+
 const inputCls =
   "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-[#0f172a] placeholder:text-slate-400 outline-none transition sm:text-sm focus:border-[#1f2f7a] focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
 const btnPrimary =
-  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none";
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:bg-slate-200";
 const btnSecondary =
   "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50";
 const hideScrollbar =
   "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
+
+function buildEmployeeSnapshot(data: EmployeeFormState): string {
+  return JSON.stringify({
+    name: data.name.trim(),
+    email: data.email.trim().toLowerCase(),
+    phone: data.phone.trim(),
+    password: data.password,
+    is_active: Boolean(data.is_active),
+    company_roles: data.company_roles.map((cr) => ({
+      id: cr.id || "",
+      company_id: String(cr.company_id || ""),
+      role: cr.role.trim(),
+      access_level: cr.access_level,
+    })),
+  });
+}
 
 const compressImage = async (
   file: File,
@@ -226,14 +251,7 @@ export default function EmployeesPage() {
 
   const hasAnyFinanceAccess = isAdmin || allowedFinanceCompanyIds.length > 0;
 
-  const [formData, setFormData] = useState<{
-    name: string;
-    email: string;
-    phone: string;
-    password: string;
-    is_active: boolean;
-    company_roles: RoleDraft[];
-  }>({
+  const [formData, setFormData] = useState<EmployeeFormState>({
     name: "",
     email: "",
     phone: "",
@@ -248,7 +266,7 @@ export default function EmployeesPage() {
     ],
   });
 
-  const [initialFormData, setInitialFormData] = useState<any>(null);
+  const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
 
   useEffect(() => {
     setLinkRoleData((prev) => ({
@@ -256,6 +274,14 @@ export default function EmployeesPage() {
       company_id: currentCompanyId?.toString() || "",
     }));
   }, [currentCompanyId]);
+
+  const closeEmployeeModal = () => {
+    setIsModalOpen(false);
+    setInitialSnapshot(null);
+    setImageFile(null);
+    setImagePreview(null);
+    setRemoveImage(false);
+  };
 
   const getAssignments = (emp: any): any[] => {
     if (Array.isArray(emp.company_roles) && emp.company_roles.length > 0) {
@@ -458,7 +484,7 @@ export default function EmployeesPage() {
       (isHead && assignableCompanies[0]?.id
         ? assignableCompanies[0].id.toString()
         : "");
-    const initial = {
+    const initial: EmployeeFormState = {
       name: "",
       email: "",
       phone: "",
@@ -468,12 +494,12 @@ export default function EmployeesPage() {
         {
           company_id: defaultCompId,
           role: "",
-          access_level: "user" as AccessLevel,
+          access_level: "user",
         },
       ],
     };
     setFormData(initial);
-    setInitialFormData(initial);
+    setInitialSnapshot(buildEmployeeSnapshot(initial));
     setImageFile(null);
     setImagePreview(null);
     setRemoveImage(false);
@@ -498,7 +524,7 @@ export default function EmployeesPage() {
             },
           ];
 
-    const initial = {
+    const initial: EmployeeFormState = {
       name: emp.name || "",
       email: emp.email || "",
       phone: emp.phone || "",
@@ -507,7 +533,7 @@ export default function EmployeesPage() {
       company_roles: initialRoles,
     };
     setFormData(initial);
-    setInitialFormData(initial);
+    setInitialSnapshot(buildEmployeeSnapshot(initial));
     setImageFile(null);
     setImagePreview(null);
     setRemoveImage(false);
@@ -581,7 +607,28 @@ export default function EmployeesPage() {
     setFormData({ ...formData, company_roles: r });
   };
 
+  const hasChanges = useMemo(() => {
+    if (!isModalOpen || initialSnapshot === null) return false;
+    const hasPhotoChange =
+      imageFile !== null ||
+      (removeImage &&
+        Boolean(
+          selectedEmployee?.profile_image_url &&
+            selectedEmployee.profile_image_url.trim() !== ""
+        ));
+    return buildEmployeeSnapshot(formData) !== initialSnapshot || hasPhotoChange;
+  }, [
+    isModalOpen,
+    initialSnapshot,
+    formData,
+    imageFile,
+    removeImage,
+    selectedEmployee,
+  ]);
+
   const handleSaveEmployee = async () => {
+    if (!hasChanges || saveStatus !== "idle") return;
+
     const isEditingSelf =
       selectedEmployee && Number(selectedEmployee.id) === Number(employeeId);
 
@@ -617,7 +664,7 @@ export default function EmployeesPage() {
           setExistingNetworkEmployee(existingUsers[0]);
           setIsConfirmingExisting(true);
           setSaveStatus("idle");
-          setIsModalOpen(false);
+          closeEmployeeModal();
           return;
         }
       }
@@ -701,7 +748,7 @@ export default function EmployeesPage() {
               setExistingNetworkEmployee(existingRow);
               setIsConfirmingExisting(true);
               setSaveStatus("idle");
-              setIsModalOpen(false);
+              closeEmployeeModal();
               return;
             }
           }
@@ -768,7 +815,7 @@ export default function EmployeesPage() {
       }
 
       await fetchAllData();
-      setIsModalOpen(false);
+      closeEmployeeModal();
     } catch (error: any) {
       alert(error.message || "Could not save employee.");
     } finally {
@@ -850,7 +897,7 @@ export default function EmployeesPage() {
         .eq("id", selectedEmployee.id);
       if (error) throw error;
       await fetchAllData();
-      setIsModalOpen(false);
+      closeEmployeeModal();
     } catch (error: any) {
       alert(error.message);
     } finally {
@@ -950,12 +997,6 @@ export default function EmployeesPage() {
       ? selectedEmployee.profile_image_url
       : null);
 
-  const hasChanges =
-    !selectedEmployee ||
-    JSON.stringify(formData) !== JSON.stringify(initialFormData) ||
-    imageFile !== null ||
-    removeImage;
-
   const isEditingSelf = Boolean(
     selectedEmployee && Number(selectedEmployee.id) === Number(employeeId)
   );
@@ -972,6 +1013,8 @@ export default function EmployeesPage() {
     : isAdmin
     ? "ZAC HOLDINGS · TEAM"
     : "TEAM DIRECTORY";
+
+  const canSave = saveStatus === "idle" && hasChanges;
 
   return (
     <>
@@ -1558,7 +1601,7 @@ export default function EmployeesPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => saveStatus === "idle" && setIsModalOpen(false)}
+                onClick={() => saveStatus === "idle" && closeEmployeeModal()}
                 className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
@@ -1582,8 +1625,9 @@ export default function EmployeesPage() {
                       <button
                         type="button"
                         aria-label="Close modal"
-                        onClick={() => setIsModalOpen(false)}
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a]"
+                        disabled={saveStatus !== "idle"}
+                        onClick={closeEmployeeModal}
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a] disabled:opacity-50"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -1885,7 +1929,8 @@ export default function EmployeesPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() => setIsModalOpen(false)}
+                      disabled={saveStatus !== "idle"}
+                      onClick={closeEmployeeModal}
                       className={`${btnSecondary} flex-1 sm:flex-none`}
                     >
                       Cancel
@@ -1893,18 +1938,32 @@ export default function EmployeesPage() {
                     <button
                       type="button"
                       onClick={() => void handleSaveEmployee()}
-                      disabled={saveStatus !== "idle" || !hasChanges}
-                      className={`${btnPrimary} flex-1 sm:flex-none`}
+                      disabled={!canSave}
+                      className={`inline-flex min-h-[44px] sm:min-h-[42px] flex-1 sm:flex-none items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full px-5 py-2.5 text-sm font-semibold transition ${
+                        canSave
+                          ? "bg-[#1f2f7a] text-white shadow-sm shadow-blue-950/20 hover:bg-[#17245e]"
+                          : "cursor-not-allowed bg-slate-200 text-slate-400 shadow-none"
+                      }`}
                     >
-                      {saveStatus !== "idle" ? (
+                      {saveStatus === "compressing" && (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                          Compressing...
+                        </>
+                      )}
+                      {saveStatus === "uploading" && (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                          Uploading...
+                        </>
+                      )}
+                      {saveStatus === "saving" && (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" /> Saving...
                         </>
-                      ) : hasChanges ? (
-                        "Save Record"
-                      ) : (
-                        "Saved"
                       )}
+                      {saveStatus === "idle" &&
+                        (selectedEmployee ? "Save Changes" : "Save Record")}
                     </button>
                   </div>
                 </motion.div>
