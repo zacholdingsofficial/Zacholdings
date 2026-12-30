@@ -41,6 +41,17 @@ type RoleDraft = {
   access_level: AccessLevel;
 };
 
+const inputCls =
+  "w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-base font-medium text-[#0f172a] placeholder:text-slate-400 outline-none transition sm:text-sm focus:border-[#1f2f7a] focus:ring-4 focus:ring-blue-900/10 disabled:bg-slate-50 disabled:text-slate-500";
+const btnPrimary =
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full bg-[#1f2f7a] px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/20 transition hover:bg-[#17245e] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none";
+const btnSecondary =
+  "inline-flex min-h-[44px] sm:min-h-[42px] items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-50";
+const hideScrollbar =
+  "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
+const money = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN");
+
 const compressImage = async (
   file: File,
   maxWidth = 300,
@@ -95,19 +106,21 @@ const compressImage = async (
 function getRoleBadgeClass(level?: string | null): string {
   switch (level) {
     case "admin":
-      return "bg-slate-900 text-white";
+      return "bg-[#142352] text-white";
     case "head":
-      return "bg-blue-50 text-blue-700 border border-blue-100";
+      return "bg-[#eff5ff] text-[#1d4ed8] border border-[#dbeafe]";
     case "ops_manager":
-      return "bg-indigo-50 text-indigo-700 border border-indigo-100";
+      return "bg-indigo-50 text-indigo-700 border border-indigo-200";
     case "marketing_central":
-      return "bg-violet-50 text-violet-700 border border-violet-100";
+      return "bg-violet-50 text-violet-700 border border-violet-200";
     default:
       return "bg-slate-50 text-slate-600 border border-slate-200";
   }
 }
 
-function getHighestAccessLevel(levels: (string | null | undefined)[]): AccessLevel {
+function getHighestAccessLevel(
+  levels: (string | null | undefined)[]
+): AccessLevel {
   for (const candidate of ROLE_PRIORITY) {
     if (levels.includes(candidate)) return candidate;
   }
@@ -136,7 +149,9 @@ export default function EmployeesPage() {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCompanyId, setFilterCompanyId] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all">("active");
+  const [statusFilter, setStatusFilter] = useState<
+    "active" | "inactive" | "all"
+  >("active");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
@@ -145,14 +160,13 @@ export default function EmployeesPage() {
   >("idle");
   const [isSavingLedger, setIsSavingLedger] = useState(false);
 
-  // Network Search States
   const [isNetworkSearchOpen, setIsNetworkSearchOpen] = useState(false);
   const [networkQuery, setNetworkQuery] = useState("");
   const [networkResults, setNetworkResults] = useState<any[]>([]);
   const [isSearchingNetwork, setIsSearchingNetwork] = useState(false);
 
-  // Cross-Company Linking States
-  const [existingNetworkEmployee, setExistingNetworkEmployee] = useState<any>(null);
+  const [existingNetworkEmployee, setExistingNetworkEmployee] =
+    useState<any>(null);
   const [isConfirmingExisting, setIsConfirmingExisting] = useState(false);
   const [linkRoleData, setLinkRoleData] = useState<{
     company_id: string;
@@ -187,7 +201,6 @@ export default function EmployeesPage() {
 
   const currentCompanyId = isAdmin ? activeWorkspace || "" : companyId;
 
-  // Parent Company 'head' rolls down across linked child sub-brands
   const scopeCompanyIds = useMemo<number[]>(() => {
     if (isGlobalAdminView) return companies.map((c) => Number(c.id));
     if (!currentCompanyId) return [];
@@ -553,7 +566,11 @@ export default function EmployeesPage() {
     setFormData({ ...formData, company_roles: r });
   };
 
-  const handleRoleChange = (index: number, field: keyof RoleDraft, value: string) => {
+  const handleRoleChange = (
+    index: number,
+    field: keyof RoleDraft,
+    value: string
+  ) => {
     const r = [...formData.company_roles];
     r[index] = {
       ...r[index],
@@ -566,7 +583,6 @@ export default function EmployeesPage() {
     const isEditingSelf =
       selectedEmployee && Number(selectedEmployee.id) === Number(employeeId);
 
-    // Head editing an existing staff member: update only subtree 'user' job titles / add new subtree 'user' roles
     if (selectedEmployee && !isAdmin) {
       setSaveStatus("saving");
       try {
@@ -604,7 +620,8 @@ export default function EmployeesPage() {
       return;
     }
 
-    if (!formData.name.trim() || !formData.email.trim()) {
+    const normalizedEmail = formData.email.trim().toLowerCase();
+    if (!formData.name.trim() || !normalizedEmail) {
       return alert("Name and Email are required.");
     }
     if (!selectedEmployee && !formData.password.trim()) {
@@ -630,7 +647,7 @@ export default function EmployeesPage() {
         const { data: existingUsers } = await supabase
           .from(lookupTable)
           .select("id, name, email, profile_image_url")
-          .ilike("email", formData.email.trim());
+          .ilike("email", normalizedEmail);
         if (existingUsers && existingUsers.length > 0) {
           setExistingNetworkEmployee(existingUsers[0]);
           setIsConfirmingExisting(true);
@@ -675,7 +692,9 @@ export default function EmployeesPage() {
       const highestRole = getHighestAccessLevel(
         validRoleEntries.map((r) => r.access_level)
       );
-      const firstCompanyEntry = validRoleEntries.find((r) => r.company_id != null);
+      const firstCompanyEntry = validRoleEntries.find(
+        (r) => r.company_id != null
+      );
       const primaryCompanyId =
         highestRole === "admin" ||
         (highestRole === "marketing_central" && !firstCompanyEntry)
@@ -685,7 +704,7 @@ export default function EmployeesPage() {
 
       const corePayload: any = {
         name: formData.name.trim(),
-        email: formData.email.trim(),
+        email: normalizedEmail,
         phone: formData.phone.trim() || null,
         profile_image_url: finalImageUrl,
         access_level: isAdmin ? highestRole : "user",
@@ -697,23 +716,49 @@ export default function EmployeesPage() {
       let finalEmployeeId = selectedEmployee?.id;
 
       if (!selectedEmployee) {
-        // Password is handled exclusively by Supabase Auth (never stored plaintext in employees)
-        const { error: authError } = await supabase.auth.signUp({
-          email: formData.email.trim(),
-          password: formData.password,
-        });
-        if (authError) throw authError;
-
-        const { data: newEmp, error } = await supabase
+        // Insert employees row first so a duplicate/existing Auth identity can link cleanly
+        const { data: newEmp, error: empError } = await supabase
           .from("employees")
           .insert([corePayload])
           .select("id")
           .single();
-        if (error) throw error;
+
+        if (empError) {
+          if (empError.code === "23505") {
+            const { data: existingRow } = await supabase
+              .from("employees")
+              .select("id, name, email, profile_image_url")
+              .ilike("email", normalizedEmail)
+              .maybeSingle();
+            if (existingRow) {
+              setExistingNetworkEmployee(existingRow);
+              setIsConfirmingExisting(true);
+              setSaveStatus("idle");
+              setIsModalOpen(false);
+              return;
+            }
+          }
+          throw empError;
+        }
         finalEmployeeId = newEmp.id;
+
+        const { error: authError } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password: formData.password,
+        });
+        if (authError) {
+          const msg = (authError.message || "").toLowerCase();
+          if (msg.includes("already") || msg.includes("registered")) {
+            alert(
+              `Profile saved, but ${normalizedEmail} already has a Supabase Auth account. No duplicate was created.`
+            );
+          } else {
+            throw authError;
+          }
+        }
       } else {
         const emailChanged =
-          formData.email.trim().toLowerCase() !==
+          normalizedEmail !==
           (selectedEmployee.email || "").trim().toLowerCase();
         const passwordChanged = formData.password.trim().length > 0;
         if (emailChanged || passwordChanged) {
@@ -721,12 +766,13 @@ export default function EmployeesPage() {
             "admin_update_user_credentials",
             {
               old_email: selectedEmployee.email,
-              new_email: formData.email.trim(),
+              new_email: normalizedEmail,
               new_password: formData.password.trim() || null,
             }
           );
           if (rpcError) throw rpcError;
-          if (rpcResult !== "SUCCESS") throw new Error(`Auth Error: ${rpcResult}`);
+          if (rpcResult !== "SUCCESS")
+            throw new Error(`Auth Error: ${rpcResult}`);
         }
         const { error } = await supabase
           .from("employees")
@@ -757,14 +803,17 @@ export default function EmployeesPage() {
       await fetchAllData();
       setIsModalOpen(false);
     } catch (error: any) {
-      alert(error.message);
+      alert(error.message || "Could not save employee.");
     } finally {
       setSaveStatus("idle");
     }
   };
 
   const handleConfirmExistingEmployee = async () => {
-    if (roleRequiresCompany(linkRoleData.access_level) && !linkRoleData.company_id) {
+    if (
+      roleRequiresCompany(linkRoleData.access_level) &&
+      !linkRoleData.company_id
+    ) {
       return alert(
         `Please select a company for the ${getRoleLabel(linkRoleData.access_level)} role.`
       );
@@ -772,7 +821,9 @@ export default function EmployeesPage() {
 
     setSaveStatus("saving");
     try {
-      const assignedLevel: AccessLevel = isAdmin ? linkRoleData.access_level : "user";
+      const assignedLevel: AccessLevel = isAdmin
+        ? linkRoleData.access_level
+        : "user";
       const payload = {
         employee_id: existingNetworkEmployee.id,
         company_id: linkRoleData.company_id
@@ -786,7 +837,6 @@ export default function EmployeesPage() {
         .insert([payload]);
       if (error) throw error;
 
-      // is_admin() checks employees.access_level, so promote base level when admin assigns Global Admin
       if (isAdmin && assignedLevel === "admin") {
         const { error: promoteErr } = await supabase
           .from("employees")
@@ -870,8 +920,8 @@ export default function EmployeesPage() {
           finalType = `Bonus + ${empPaymentForm.payment_type}`;
           const bonusAmt = amountVal - projectDue;
           finalNotes = finalNotes
-            ? `${finalNotes} (Includes ₹${bonusAmt} Bonus)`
-            : `Includes ₹${bonusAmt} Extra/Bonus Payout`;
+            ? `${finalNotes} (Includes ${money(bonusAmt)} Bonus)`
+            : `Includes ${money(bonusAmt)} Extra/Bonus Payout`;
         }
       }
       const { error } = await supabase.from("salary_payments").insert([
@@ -940,47 +990,63 @@ export default function EmployeesPage() {
   );
   const isHeadEditMode = Boolean(selectedEmployee && !isAdmin);
 
+  const activeScopeCompany =
+    filterCompanyId !== "all"
+      ? companies.find((c) => c.id?.toString() === filterCompanyId)
+      : activeWorkspace
+      ? companies.find((c) => c.id?.toString() === String(activeWorkspace))
+      : null;
+
+  const scopeEyebrow = activeScopeCompany?.name
+    ? activeScopeCompany.name.toUpperCase()
+    : isAdmin
+    ? "ZAC HOLDINGS · TEAM"
+    : "TEAM DIRECTORY";
+
   return (
     <>
-      <div className="max-w-[1200px] mx-auto space-y-6 sm:space-y-8 animate-in fade-in duration-700 pb-8 relative z-0">
-        <div className="absolute inset-0 pointer-events-none z-[-1] overflow-hidden print:hidden">
-          <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PGNpcmNsZSBjeD0iMiIgY3k9IjIiIHI9IjEiIGZpbGw9InJnYmEoMTQ4LCAxNjMsIDE4NCwgMC4wOCkiLz48L3N2Zz4=')] [mask-image:linear-gradient(to_bottom,white,transparent)]" />
-        </div>
-
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6">
+      <div className="relative z-0 mx-auto max-w-[1400px] space-y-5 pb-20 text-[#0f172a] animate-in fade-in duration-500 sm:space-y-6 sm:pb-10">
+        {/* Header */}
+        <header className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[9px] sm:text-[11px] font-bold text-blue-600 uppercase tracking-[0.2em] mb-1.5 sm:mb-2 bg-blue-50 inline-block px-3 py-1 rounded-full">
-              Team Management
-            </p>
-            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 mt-1 sm:mt-2">
+            <span className="inline-block rounded-full bg-[#eff5ff] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb] sm:text-[11px]">
+              {scopeEyebrow}
+            </span>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0f172a] sm:mt-2.5 sm:text-[38px] sm:leading-none">
               Personnel.
             </h1>
           </div>
+
           {(isAdmin || isHead) && (
-            <div className="flex items-center gap-2 sm:gap-3">
-              <div className="bg-white p-1 rounded-xl sm:rounded-2xl flex items-center border border-slate-100 shadow-sm shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="flex shrink-0 items-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
                 <button
+                  type="button"
+                  aria-label="Grid view"
                   onClick={() => setViewMode("grid")}
-                  className={`p-2 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                     viewMode === "grid"
-                      ? "bg-slate-50 text-blue-600 shadow-sm"
-                      : "text-slate-400 hover:text-slate-600"
+                      ? "bg-[#142352] text-white shadow-xs"
+                      : "text-slate-500 hover:text-[#0f172a]"
                   }`}
                 >
                   <LayoutGrid className="h-4 w-4" />
                 </button>
                 <button
+                  type="button"
+                  aria-label="List view"
                   onClick={() => setViewMode("list")}
-                  className={`p-2 sm:p-2.5 rounded-lg sm:rounded-xl transition-all ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                     viewMode === "list"
-                      ? "bg-slate-50 text-blue-600 shadow-sm"
-                      : "text-slate-400 hover:text-slate-600"
+                      ? "bg-[#142352] text-white shadow-xs"
+                      : "text-slate-500 hover:text-[#0f172a]"
                   }`}
                 >
                   <List className="h-4 w-4" />
                 </button>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   if (isGlobalAdminView) {
                     openNewEmployee();
@@ -990,34 +1056,37 @@ export default function EmployeesPage() {
                     setNetworkResults([]);
                   }
                 }}
-                className="flex-1 sm:flex-none bg-gradient-to-r from-blue-900 to-indigo-800 text-white shadow-lg shadow-blue-900/20 hover:shadow-xl hover:-translate-y-0.5 px-4 sm:px-6 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl text-[11px] sm:text-[13px] font-bold transition-all flex items-center justify-center shrink-0"
+                className={`${btnPrimary} flex-1 sm:flex-none`}
               >
-                <Plus className="h-4 w-4 mr-1.5 sm:mr-2" /> Add{" "}
-                <span className="hidden sm:inline ml-1">Employee</span>
+                <Plus className="h-4 w-4" /> Add{" "}
+                <span className="hidden sm:inline">Employee</span>
               </button>
             </div>
           )}
-        </div>
+        </header>
 
-        <div className="bg-white p-2 rounded-xl sm:rounded-2xl border border-slate-100 shadow-sm flex flex-col sm:flex-row gap-2">
+        {/* Search & Filters */}
+        <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:flex-row">
           <div className="relative flex-1">
-            <Search className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 h-3.5 sm:h-4 w-3.5 sm:w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search personnel..."
+              placeholder="Search personnel by name or email..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-10 sm:h-11 pl-9 sm:pl-11 pr-4 rounded-lg sm:rounded-xl border-none text-[13px] sm:text-sm font-medium outline-none bg-transparent focus:ring-0 placeholder:text-slate-400"
+              className="min-h-[42px] w-full rounded-xl bg-transparent pl-10 pr-4 text-base font-medium text-[#0f172a] placeholder:text-slate-400 outline-none sm:text-sm"
             />
           </div>
 
-          <div className="sm:w-40 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-2">
+          <div className="sm:w-44 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-2">
             <select
               value={statusFilter}
               onChange={(e) =>
-                setStatusFilter(e.target.value as "active" | "inactive" | "all")
+                setStatusFilter(
+                  e.target.value as "active" | "inactive" | "all"
+                )
               }
-              className="w-full h-10 sm:h-11 rounded-lg sm:rounded-xl bg-slate-50 border-none px-3 sm:px-4 text-[12px] sm:text-sm font-bold text-slate-700 outline-none cursor-pointer hover:bg-slate-100 transition-colors focus:ring-4 focus:ring-blue-500/10"
+              className="min-h-[42px] sm:min-h-[40px] w-full cursor-pointer rounded-xl bg-[#f8fafc] px-3 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100"
             >
               <option value="active">Active Only</option>
               <option value="inactive">Deactivated</option>
@@ -1026,17 +1095,11 @@ export default function EmployeesPage() {
           </div>
 
           {isGlobalAdminView && (
-            <div className="sm:w-64 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-2">
+            <div className="sm:w-60 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-2">
               <select
                 value={filterCompanyId}
                 onChange={(e) => setFilterCompanyId(e.target.value)}
-                className="w-full h-10 sm:h-11 rounded-lg sm:rounded-xl bg-slate-50 border-none px-3 sm:px-4 text-[12px] sm:text-sm font-bold text-slate-700 outline-none cursor-pointer hover:bg-slate-100 transition-colors focus:ring-4 focus:ring-blue-500/10 appearance-none"
-                style={{
-                  backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')`,
-                  backgroundRepeat: "no-repeat",
-                  backgroundPosition: "right 12px center",
-                  backgroundSize: "14px",
-                }}
+                className="min-h-[42px] sm:min-h-[40px] w-full cursor-pointer rounded-xl bg-[#f8fafc] px-3 text-sm font-semibold text-slate-700 outline-none transition hover:bg-slate-100"
               >
                 <option value="all">All Companies</option>
                 {companies.map((c) => (
@@ -1050,10 +1113,11 @@ export default function EmployeesPage() {
           )}
         </div>
 
+        {/* Grid View */}
         {viewMode === "grid" && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleEmployees.length === 0 ? (
-              <div className="col-span-full bg-white rounded-3xl border border-dashed border-slate-200 p-10 text-center text-sm text-slate-400">
+              <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
                 No personnel match the selected filters.
               </div>
             ) : (
@@ -1072,54 +1136,44 @@ export default function EmployeesPage() {
                   <motion.div
                     key={emp.id}
                     layout
-                    initial={{ opacity: 0, scale: 0.95 }}
+                    initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className={`bg-white rounded-2xl sm:rounded-3xl border shadow-sm hover:shadow-md transition-all flex flex-col relative overflow-hidden group ${
+                    className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:shadow-md ${
                       isInactive
-                        ? "opacity-65 border-slate-200"
+                        ? "border-slate-200 opacity-65"
                         : isOwed
-                        ? "border-amber-300 shadow-amber-100/50"
-                        : "border-slate-100 hover:border-blue-200"
+                        ? "border-amber-300"
+                        : "border-slate-200/90 hover:border-slate-300"
                     }`}
                   >
-                    <div className="absolute top-4 right-4 sm:top-5 sm:right-5 z-10 flex flex-col gap-1 items-end">
+                    <div className="absolute right-3.5 top-3.5 z-10 flex flex-col items-end gap-1">
                       <span
-                        className={`text-[8px] sm:text-[9px] font-bold uppercase tracking-widest px-2 sm:px-2.5 py-1 rounded-lg flex items-center gap-1 ${getRoleBadgeClass(
+                        className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${getRoleBadgeClass(
                           level
                         )}`}
                       >
                         {level === "admin" && (
-                          <ShieldAlert className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                          <ShieldAlert className="h-2.5 w-2.5" />
                         )}
                         {getRoleLabel(level)}
                       </span>
                       {isInactive && (
-                        <span className="bg-rose-50 text-rose-700 border border-rose-200 text-[8px] sm:text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-lg flex items-center gap-1">
+                        <span className="flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-rose-700">
                           <UserX className="h-2.5 w-2.5" /> Inactive
                         </span>
                       )}
                       {isGlobalAdminView &&
                         emp.company_roles &&
                         emp.company_roles.length > 1 && (
-                          <span className="bg-indigo-50 text-indigo-600 border border-indigo-100 text-[8px] sm:text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-lg flex items-center gap-1">
+                          <span className="flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-700">
                             <Briefcase className="h-2.5 w-2.5" /> +
-                            {emp.company_roles.length - 1} Roles
+                            {emp.company_roles.length - 1}
                           </span>
                         )}
                     </div>
 
-                    <div
-                      className={`p-5 sm:p-7 flex flex-row sm:flex-col items-center sm:text-center mt-2 sm:mt-4 border-b relative ${
-                        isOwed ? "border-amber-50 bg-amber-50/10" : "border-slate-50"
-                      }`}
-                    >
-                      <div
-                        className={`h-16 w-16 sm:h-20 sm:w-20 shrink-0 mr-4 sm:mr-0 rounded-[1rem] sm:rounded-full border-2 sm:border-4 shadow-sm flex items-center justify-center text-xl sm:text-2xl font-bold overflow-hidden mb-0 sm:mb-4 group-hover:scale-105 transition-transform ${
-                          isOwed
-                            ? "border-amber-100 bg-amber-50 text-amber-500"
-                            : "border-white bg-slate-50 text-slate-400"
-                        }`}
-                      >
+                    <div className="flex flex-row items-center gap-3.5 border-b border-slate-100 p-5 pt-10 sm:flex-col sm:pt-11 sm:text-center">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-lg font-bold text-[#142352] sm:h-20 sm:w-20 sm:text-2xl">
                         {emp.profile_image_url &&
                         emp.profile_image_url.trim() !== "" ? (
                           <img
@@ -1133,16 +1187,16 @@ export default function EmployeesPage() {
                           "U"
                         )}
                       </div>
-                      <div className="flex-1 min-w-0 flex flex-col items-start sm:items-center">
-                        <h3 className="text-[14px] sm:text-[16px] font-bold text-slate-900 tracking-tight leading-tight px-0 sm:px-2 truncate w-full sm:text-center">
+                      <div className="min-w-0 flex-1 sm:w-full">
+                        <h3 className="truncate text-sm font-bold text-[#0f172a] sm:text-base">
                           {emp.name}
                         </h3>
-                        <p className="text-[11px] sm:text-[12px] font-medium text-slate-500 mt-1 truncate w-full sm:text-center">
+                        <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
                           {primaryAssignment?.role || "Unassigned Role"}
                         </p>
                         {(isGlobalAdminView || scopeCompanyIds.length > 1) && (
-                          <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-2 sm:mt-3 flex items-center justify-start sm:justify-center gap-1 sm:gap-1.5 w-full truncate">
-                            <Building2 className="h-3 w-3 shrink-0" />{" "}
+                          <p className="mt-2 flex items-center justify-start gap-1 truncate text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:justify-center">
+                            <Building2 className="h-3 w-3 shrink-0" />
                             <span className="truncate">
                               {companies.find(
                                 (c) =>
@@ -1155,54 +1209,52 @@ export default function EmployeesPage() {
                       </div>
                     </div>
 
-                    <div className="p-4 sm:p-5 flex items-center justify-between bg-[#FAFCFF] mt-auto">
+                    <div className="mt-auto flex items-center justify-between bg-[#f8fafc] px-4 py-3.5 sm:px-5">
                       {empFinanceVisible ? (
                         <div className="min-w-0 pr-2">
                           <p
-                            className={`text-[8px] sm:text-[9px] font-bold uppercase tracking-widest mb-0.5 ${
-                              isOwed
-                                ? "text-amber-500 flex items-center gap-1"
-                                : "text-slate-400"
+                            className={`flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider ${
+                              isOwed ? "text-amber-700" : "text-slate-400"
                             }`}
                           >
                             {isOwed && (
-                              <AlertCircle className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
-                            )}{" "}
+                              <AlertCircle className="h-3 w-3 shrink-0" />
+                            )}
                             <span className="truncate">Pending Payouts</span>
                           </p>
                           <p
-                            className={`text-[13px] sm:text-[15px] font-black truncate ${
-                              isOwed ? "text-amber-600" : "text-slate-900"
+                            className={`mt-0.5 truncate text-sm font-black tabular-nums ${
+                              isOwed ? "text-amber-700" : "text-[#0f172a]"
                             }`}
                           >
-                            ₹{balanceDue.toLocaleString()}
+                            {money(balanceDue)}
                           </p>
                         </div>
                       ) : (
-                        <div className="min-w-0 pr-2">
-                          <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
-                            {isInactive ? "Access Revoked" : "Active Member"}
-                          </p>
-                        </div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          {isInactive ? "Access Revoked" : "Active Member"}
+                        </p>
                       )}
 
-                      <div className="flex gap-1.5 sm:gap-2 shrink-0">
+                      <div className="flex shrink-0 gap-1.5">
                         {empFinanceVisible && (
                           <button
+                            type="button"
                             onClick={() => openLedger(emp)}
-                            className="h-8 w-8 sm:h-9 sm:w-9 bg-emerald-50 text-emerald-600 rounded-lg sm:rounded-xl flex items-center justify-center hover:bg-emerald-100 transition-colors shadow-sm"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100"
                             title="Payment Ledger"
                           >
-                            <Wallet className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                            <Wallet className="h-4 w-4" />
                           </button>
                         )}
                         {allowEdit && (
                           <button
+                            type="button"
                             onClick={() => openEditEmployee(emp)}
-                            className="h-8 w-8 sm:h-9 sm:w-9 bg-white border border-slate-200 text-slate-600 rounded-lg sm:rounded-xl flex items-center justify-center hover:bg-slate-50 transition-colors shadow-sm"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-[#1f2f7a]"
                             title={isAdmin ? "Edit Data" : "Edit Staff Title"}
                           >
-                            <Edit3 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                            <Edit3 className="h-4 w-4" />
                           </button>
                         )}
                       </div>
@@ -1214,37 +1266,38 @@ export default function EmployeesPage() {
           </div>
         )}
 
+        {/* List View */}
         {viewMode === "list" && (
-          <div className="bg-white border border-slate-100 rounded-2xl sm:rounded-3xl shadow-sm overflow-hidden">
-            <div className="overflow-x-auto [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full">
-              <table className="w-full text-left text-xs sm:text-sm min-w-[600px]">
-                <thead className="bg-[#FAFCFF] border-b border-slate-100">
+          <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs sm:text-sm">
+                <thead className="border-b border-slate-200 bg-[#f8fafc]">
                   <tr>
-                    <th className="px-4 sm:px-6 py-4 sm:py-5 font-bold text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px] whitespace-nowrap">
-                      Personnel Info
+                    <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Personnel
                     </th>
-                    <th className="px-4 sm:px-6 py-4 sm:py-5 font-bold text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px] whitespace-nowrap">
+                    <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Contact
                     </th>
-                    <th className="px-4 sm:px-6 py-4 sm:py-5 font-bold text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px] whitespace-nowrap">
+                    <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Access Level
                     </th>
                     {hasAnyFinanceAccess && (
-                      <th className="px-4 sm:px-6 py-4 sm:py-5 font-bold text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px] whitespace-nowrap">
+                      <th className="px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                         Balance Due
                       </th>
                     )}
-                    <th className="px-4 sm:px-6 py-4 sm:py-5 font-bold text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px] text-right whitespace-nowrap">
+                    <th className="px-5 py-3.5 text-right text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-slate-100">
                   {visibleEmployees.length === 0 ? (
                     <tr>
                       <td
                         colSpan={hasAnyFinanceAccess ? 5 : 4}
-                        className="px-4 sm:px-6 py-8 sm:py-10 text-center text-slate-400 italic"
+                        className="px-6 py-10 text-center italic text-slate-400"
                       >
                         No personnel found.
                       </td>
@@ -1264,23 +1317,13 @@ export default function EmployeesPage() {
                       return (
                         <tr
                           key={emp.id}
-                          className={`hover:bg-blue-50/30 transition-colors group ${
-                            isInactive
-                              ? "opacity-65 bg-slate-50/40"
-                              : isOwed
-                              ? "bg-amber-50/10"
-                              : ""
+                          className={`group transition hover:bg-[#f8fafc] ${
+                            isInactive ? "bg-slate-50/40 opacity-65" : ""
                           }`}
                         >
-                          <td className="px-4 sm:px-6 py-3 sm:py-4">
-                            <div className="flex items-center gap-3 sm:gap-4">
-                              <div
-                                className={`h-8 w-8 sm:h-10 sm:w-10 rounded-full border flex items-center justify-center text-[10px] sm:text-[12px] font-bold overflow-hidden shadow-sm shrink-0 ${
-                                  isOwed
-                                    ? "bg-amber-50 border-amber-200 text-amber-600"
-                                    : "bg-slate-50 border-slate-200 text-slate-600"
-                                }`}
-                              >
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-xs font-bold text-[#142352]">
                                 {emp.profile_image_url &&
                                 emp.profile_image_url.trim() !== "" ? (
                                   <img
@@ -1296,96 +1339,89 @@ export default function EmployeesPage() {
                               </div>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <p className="font-bold text-[12px] sm:text-[14px] text-slate-900 tracking-tight truncate">
+                                  <p className="truncate font-bold text-[#0f172a]">
                                     {emp.name}
                                   </p>
                                   {isInactive && (
-                                    <span className="bg-rose-50 text-rose-700 border border-rose-200 text-[8px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded">
+                                    <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-700">
                                       Inactive
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium truncate">
+                                <p className="truncate text-xs text-slate-500">
                                   {primaryAssignment?.role || "Unassigned Role"}
                                 </p>
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 sm:px-6 py-3 sm:py-4">
+                          <td className="px-5 py-3.5">
                             {emp.email ? (
-                              <p className="text-[11px] sm:text-[12px] text-slate-600 font-medium flex items-center gap-1.5 sm:gap-2 truncate">
-                                <Mail className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-slate-400 shrink-0" />{" "}
+                              <p className="flex items-center gap-1.5 truncate text-xs text-slate-600">
+                                <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                                 <span className="truncate">{emp.email}</span>
                               </p>
                             ) : (
-                              <p className="text-[11px] text-slate-400 italic">Hidden</p>
+                              <p className="text-xs italic text-slate-400">
+                                Hidden
+                              </p>
                             )}
                             {emp.phone && (
-                              <p className="text-[11px] sm:text-[12px] text-slate-600 font-medium flex items-center gap-1.5 sm:gap-2 mt-1 truncate">
-                                <Phone className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-slate-400 shrink-0" />{" "}
+                              <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-600">
+                                <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                                 <span className="truncate">{emp.phone}</span>
                               </p>
                             )}
                           </td>
-                          <td className="px-4 sm:px-6 py-3 sm:py-4">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`px-2 sm:px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-bold uppercase tracking-widest whitespace-nowrap ${getRoleBadgeClass(
-                                  level
-                                )}`}
-                              >
-                                {getRoleLabel(level)}
-                              </span>
-                              {isGlobalAdminView &&
-                                emp.company_roles &&
-                                emp.company_roles.length > 1 && (
-                                  <span className="text-[9px] font-bold text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-100">
-                                    +{emp.company_roles.length - 1}
-                                  </span>
-                                )}
-                            </div>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${getRoleBadgeClass(
+                                level
+                              )}`}
+                            >
+                              {getRoleLabel(level)}
+                            </span>
                           </td>
                           {hasAnyFinanceAccess && (
-                            <td className="px-4 sm:px-6 py-3 sm:py-4">
+                            <td className="px-5 py-3.5 tabular-nums">
                               {empFinanceVisible ? (
-                                <div className="flex flex-col">
-                                  <p
-                                    className={`font-black text-[12px] sm:text-[14px] whitespace-nowrap ${
-                                      isOwed ? "text-amber-600" : "text-slate-900"
-                                    }`}
-                                  >
-                                    ₹{balanceDue.toLocaleString()}
-                                  </p>
-                                  {isOwed && (
-                                    <p className="text-[8px] sm:text-[9px] font-bold text-amber-500 uppercase tracking-widest mt-0.5 flex items-center gap-1 whitespace-nowrap">
-                                      <AlertCircle className="h-2.5 w-2.5 sm:h-3 sm:w-3" />{" "}
-                                      Pending Payouts
-                                    </p>
-                                  )}
-                                </div>
+                                <p
+                                  className={`font-bold ${
+                                    isOwed
+                                      ? "text-amber-700"
+                                      : "text-[#0f172a]"
+                                  }`}
+                                >
+                                  {money(balanceDue)}
+                                </p>
                               ) : (
-                                <span className="text-[11px] text-slate-400">—</span>
+                                <span className="text-xs text-slate-400">
+                                  —
+                                </span>
                               )}
                             </td>
                           )}
-                          <td className="px-4 sm:px-6 py-3 sm:py-4 text-right">
-                            <div className="flex justify-end gap-1.5 sm:gap-2 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="flex justify-end gap-1.5">
                               {empFinanceVisible && (
                                 <button
+                                  type="button"
                                   onClick={() => openLedger(emp)}
-                                  className="h-7 w-7 sm:h-8 sm:w-8 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center hover:bg-emerald-100 transition-colors"
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                                   title="Payment Ledger"
                                 >
-                                  <Wallet className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                  <Wallet className="h-4 w-4" />
                                 </button>
                               )}
                               {allowEdit && (
                                 <button
+                                  type="button"
                                   onClick={() => openEditEmployee(emp)}
-                                  className="h-7 w-7 sm:h-8 sm:w-8 bg-white border border-slate-200 text-slate-600 rounded-lg flex items-center justify-center hover:bg-slate-50 transition-colors"
-                                  title={isAdmin ? "Edit Data" : "Edit Staff Title"}
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#1f2f7a]"
+                                  title={
+                                    isAdmin ? "Edit Data" : "Edit Staff Title"
+                                  }
                                 >
-                                  <Edit3 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                  <Edit3 className="h-4 w-4" />
                                 </button>
                               )}
                             </div>
@@ -1400,7 +1436,7 @@ export default function EmployeesPage() {
           </div>
         )}
 
-        {/* --- NETWORK SEARCH MODAL --- */}
+        {/* Network Search Modal */}
         {createPortal(
           <AnimatePresence>
             {isNetworkSearchOpen && (
@@ -1409,59 +1445,61 @@ export default function EmployeesPage() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsNetworkSearchOpen(false)}
-                className="fixed inset-0 z-[10000] flex flex-col items-center justify-center sm:p-4 max-sm:px-4 bg-slate-900/40 backdrop-blur-sm"
+                className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ opacity: 0, y: 30, scale: 0.95 }}
+                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 30, scale: 0.95 }}
+                  exit={{ opacity: 0, y: 24, scale: 0.98 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl flex flex-col overflow-hidden border border-slate-100 relative max-h-[85vh]"
+                  className="relative flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
                 >
-                  <div className="p-6 border-b border-slate-100 bg-slate-50 flex items-center gap-4">
-                    <div className="h-12 w-12 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center shrink-0 shadow-sm border border-indigo-200">
+                  <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                  <div className="flex items-center gap-3.5 border-b border-slate-100 bg-[#f8fafc] p-5 sm:p-6">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#dbeafe] bg-[#eff5ff] text-[#1f2f7a]">
                       <Search className="h-5 w-5" />
                     </div>
-                    <div className="flex-1">
-                      <h3 className="text-lg font-bold text-slate-900">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-base font-bold text-[#0f172a] sm:text-lg">
                         Network Directory Search
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500">
                         Find existing active personnel in Zac Holdings to assign.
                       </p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => setIsNetworkSearchOpen(false)}
-                      className="h-8 w-8 bg-white border border-slate-200 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 shadow-sm transition-colors shrink-0"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a]"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
 
-                  <div className="p-6 flex flex-col gap-6 flex-1 overflow-y-auto">
+                  <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
                     <div className="relative">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
                         type="text"
                         autoFocus
                         placeholder="Search by name or email address..."
                         value={networkQuery}
-                        onChange={(e) => handleSearchNetwork(e.target.value)}
-                        className="w-full h-14 pl-12 pr-4 rounded-xl border border-slate-200 text-sm font-medium outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 shadow-sm transition-all"
+                        onChange={(e) => void handleSearchNetwork(e.target.value)}
+                        className={`${inputCls} !pl-11`}
                       />
                     </div>
 
-                    <div className="flex-1 flex flex-col min-h-[250px]">
+                    <div className="flex min-h-[220px] flex-1 flex-col">
                       {isSearchingNetwork ? (
-                        <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
-                          <Loader2 className="h-8 w-8 animate-spin mb-3 text-indigo-400" />
+                        <div className="flex flex-1 flex-col items-center justify-center text-slate-400">
+                          <Loader2 className="mb-3 h-7 w-7 animate-spin text-[#1f2f7a]" />
                           <p className="text-sm font-medium">
                             Searching directory...
                           </p>
                         </div>
                       ) : networkResults.length > 0 ? (
-                        <div className="space-y-3">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 px-1">
+                        <div className="space-y-2.5">
+                          <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                             Matching Profiles ({networkResults.length})
                           </p>
                           {networkResults.map((u) => {
@@ -1470,109 +1508,69 @@ export default function EmployeesPage() {
                             return (
                               <div
                                 key={u.id}
-                                className={`flex items-center justify-between p-3 sm:p-4 rounded-xl border transition-all group ${
-                                  isAlreadyInCompany
-                                    ? "border-slate-200 bg-slate-50/50"
-                                    : "border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/30"
-                                }`}
+                                className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5 transition hover:border-slate-300"
                               >
-                                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                                  <div
-                                    className={`h-10 w-10 sm:h-12 sm:w-12 rounded-full border flex items-center justify-center overflow-hidden shrink-0 shadow-sm font-bold ${
-                                      isAlreadyInCompany
-                                        ? "border-slate-300 bg-slate-100 text-slate-400"
-                                        : "border-slate-200 bg-slate-50 text-slate-500"
-                                    }`}
-                                  >
+                                <div className="flex min-w-0 items-center gap-3">
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-sm font-bold text-[#142352]">
                                     {u.profile_image_url ? (
                                       <img
                                         src={u.profile_image_url}
-                                        className="h-full w-full object-cover opacity-90"
+                                        alt=""
+                                        className="h-full w-full object-cover"
                                       />
                                     ) : (
                                       u.name?.charAt(0).toUpperCase()
                                     )}
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="font-bold text-sm text-slate-900 truncate">
+                                    <p className="truncate text-sm font-bold text-[#0f172a]">
                                       {u.name}
                                     </p>
                                     {u.email && (
-                                      <p className="text-xs text-slate-500 truncate flex items-center gap-1 mt-0.5">
-                                        <Mail className="h-3 w-3" /> {u.email}
+                                      <p className="truncate text-xs text-slate-500">
+                                        {u.email}
                                       </p>
                                     )}
                                   </div>
                                 </div>
 
                                 {isAlreadyInCompany ? (
-                                  <div className="ml-3 flex items-center gap-2 shrink-0">
-                                    <span className="text-[9px] font-bold uppercase tracking-widest text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md hidden sm:block border border-emerald-100">
-                                      In Team
-                                    </span>
-                                    <button
-                                      onClick={() => {
-                                        setIsNetworkSearchOpen(false);
-                                        const fullEmpData = employees.find(
-                                          (e) => e.id === u.id
-                                        );
-                                        if (fullEmpData && canHeadEditEmployee(fullEmpData)) {
-                                          openEditEmployee(fullEmpData);
-                                        }
-                                      }}
-                                      className="h-9 sm:h-10 w-9 sm:w-10 bg-white border border-slate-200 text-slate-600 rounded-lg flex items-center justify-center hover:bg-slate-50 hover:text-slate-900 transition-all shadow-sm"
-                                      title="Edit Profile"
-                                    >
-                                      <Edit3 className="h-4 w-4" />
-                                    </button>
-                                  </div>
+                                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                    In Team
+                                  </span>
                                 ) : (
                                   <button
+                                    type="button"
                                     onClick={() => initiateInvite(u)}
-                                    className="ml-3 shrink-0 h-9 sm:h-10 px-3 sm:px-4 bg-white border border-indigo-200 text-indigo-600 rounded-lg text-xs font-bold hover:bg-indigo-50 hover:shadow-sm transition-all flex items-center gap-1.5"
+                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#dbeafe] bg-[#eff5ff] px-3.5 text-xs font-bold text-[#1f2f7a] hover:bg-blue-100"
                                   >
-                                    <UserPlus className="h-3.5 w-3.5" />{" "}
-                                    <span className="hidden sm:inline">
-                                      Invite
-                                    </span>
+                                    <UserPlus className="h-3.5 w-3.5" /> Invite
                                   </button>
                                 )}
                               </div>
                             );
                           })}
                         </div>
-                      ) : networkQuery.trim().length >= 2 ? (
-                        <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
-                          <div className="h-16 w-16 bg-slate-50 border-2 border-dashed border-slate-200 rounded-full flex items-center justify-center mb-4">
-                            <Search className="h-6 w-6 text-slate-400" />
-                          </div>
-                          <h4 className="text-sm font-bold text-slate-800 mb-1">
-                            No matching personnel found.
-                          </h4>
-                          <p className="text-xs text-slate-500 max-w-sm leading-relaxed">
-                            They might not be registered in this directory yet.
-                            You can create a new account below.
-                          </p>
-                        </div>
                       ) : (
-                        <div className="flex-1 flex items-center justify-center">
-                          <p className="text-sm font-medium text-slate-400 text-center leading-relaxed">
-                            Start typing a name or email address
-                            <br />
-                            to search the directory.
+                        <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                          <p className="text-sm font-medium text-slate-400">
+                            {networkQuery.trim().length >= 2
+                              ? "No matching personnel found. Create a new account below."
+                              : "Type a name or email to search existing staff."}
                           </p>
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="p-5 border-t border-slate-100 bg-[#FAFCFF] flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <p className="text-xs text-slate-500 font-medium text-center sm:text-left">
-                      Can't find who you're looking for?
+                  <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-[#f8fafc] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:px-6">
+                    <p className="text-xs font-medium text-slate-500">
+                      Not in the directory yet?
                     </p>
                     <button
+                      type="button"
                       onClick={openNewEmployee}
-                      className="w-full sm:w-auto h-11 px-6 bg-slate-900 text-white rounded-xl text-sm font-bold shadow-md hover:bg-slate-800 hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                      className={`${btnPrimary} w-full sm:w-auto`}
                     >
                       <Plus className="h-4 w-4" /> Create New Employee
                     </button>
@@ -1584,7 +1582,7 @@ export default function EmployeesPage() {
           document.body
         )}
 
-        {/* --- HR FORM MODAL --- */}
+        {/* HR Form Modal */}
         {createPortal(
           <AnimatePresence>
             {isModalOpen && (
@@ -1592,23 +1590,24 @@ export default function EmployeesPage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => setIsModalOpen(false)}
-                className="fixed inset-0 z-[10000] flex flex-col items-center justify-center max-sm:px-4 max-sm:pt-20 max-sm:pb-[110px] sm:p-4 bg-slate-900/40 backdrop-blur-sm"
+                onClick={() => saveStatus === "idle" && setIsModalOpen(false)}
+                className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ opacity: 0, y: 40, scale: 0.95 }}
+                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 40, scale: 0.95 }}
+                  exit={{ opacity: 0, y: 24, scale: 0.98 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-[2rem] sm:rounded-[2.5rem] shadow-2xl w-full max-w-4xl max-h-[95vh] flex flex-col overflow-hidden border border-slate-100 relative"
+                  className="relative flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-3xl"
                 >
-                  <div className="px-5 sm:px-8 pt-5 sm:pt-7 border-b border-slate-100 bg-[#FAFCFF] shrink-0">
-                    <div className="flex items-center justify-between mb-4 sm:mb-5">
+                  <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
+                  <div className="shrink-0 border-b border-slate-200 bg-[#f8fafc] px-5 pb-4 pt-3 sm:px-8 sm:pt-6">
+                    <div className="flex items-center justify-between">
                       <div>
-                        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-blue-600 bg-blue-50 px-2 sm:px-2.5 py-1 rounded-full">
+                        <span className="inline-block rounded-full bg-[#eff5ff] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2563eb]">
                           HR Record
                         </span>
-                        <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight mt-1.5">
+                        <h3 className="mt-1.5 text-lg font-bold tracking-tight text-[#0f172a] sm:text-xl">
                           {selectedEmployee
                             ? isHeadEditMode
                               ? "Update Staff Role"
@@ -1617,16 +1616,20 @@ export default function EmployeesPage() {
                         </h3>
                       </div>
                       <button
+                        type="button"
+                        aria-label="Close modal"
                         onClick={() => setIsModalOpen(false)}
-                        className="h-8 w-8 sm:h-9 sm:w-9 bg-white border border-slate-100 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 shadow-sm transition-colors"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a]"
                       >
-                        <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        <X className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-8 flex flex-col lg:flex-row gap-6 sm:gap-10 max-sm:[&::-webkit-scrollbar]:hidden max-sm:[-ms-overflow-style:none] max-sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:w-1.5 sm:[&::-webkit-scrollbar-thumb]:bg-slate-200 sm:[&::-webkit-scrollbar-thumb]:rounded-full">
-                    <div className="flex flex-row items-center sm:items-start gap-4 sm:gap-0 sm:flex-col shrink-0 border-b sm:border-b-0 border-slate-100 pb-5 sm:pb-0 sm:w-64">
+                  <div
+                    className={`flex flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-8 lg:flex-row lg:gap-10 ${hideScrollbar}`}
+                  >
+                    <div className="flex shrink-0 flex-row items-center gap-4 border-b border-slate-100 pb-5 lg:w-60 lg:flex-col lg:items-center lg:border-b-0 lg:pb-0">
                       <input
                         type="file"
                         accept="image/*"
@@ -1634,15 +1637,15 @@ export default function EmployeesPage() {
                         onChange={handleImageSelect}
                         className="hidden"
                       />
-                      <div className="relative group shrink-0">
+                      <div className="group relative shrink-0">
                         <div
                           onClick={() =>
                             !isHeadEditMode && fileInputRef.current?.click()
                           }
-                          className={`h-16 w-16 sm:h-40 sm:w-40 rounded-[1rem] sm:rounded-full border-2 border-dashed border-slate-200 bg-slate-50 flex flex-col items-center justify-center text-slate-400 overflow-hidden shadow-sm relative ${
+                          className={`relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-slate-200 bg-[#f8fafc] text-slate-400 lg:h-36 lg:w-36 ${
                             isHeadEditMode
                               ? "cursor-default"
-                              : "cursor-pointer hover:bg-blue-50 hover:border-blue-200 transition-all"
+                              : "cursor-pointer hover:border-[#1f2f7a] hover:bg-[#eff5ff]"
                           }`}
                         >
                           {displayImage ? (
@@ -1653,8 +1656,8 @@ export default function EmployeesPage() {
                             />
                           ) : (
                             <div className="flex flex-col items-center">
-                              <Camera className="h-5 w-5 sm:h-6 sm:w-6 mb-1 sm:mb-2 opacity-50" />
-                              <span className="text-[8px] sm:text-[10px] font-bold uppercase tracking-widest hidden sm:block">
+                              <Camera className="h-5 w-5 opacity-60 lg:h-6 lg:w-6" />
+                              <span className="mt-1 hidden text-[10px] font-bold uppercase tracking-wider lg:block">
                                 Photo
                               </span>
                             </div>
@@ -1662,67 +1665,35 @@ export default function EmployeesPage() {
                         </div>
                         {displayImage && !isHeadEditMode && (
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               setImageFile(null);
                               setImagePreview(null);
                               setRemoveImage(true);
                             }}
-                            className="absolute -bottom-1 -right-1 sm:bottom-2 sm:right-2 h-6 w-6 sm:h-10 sm:w-10 bg-white border border-slate-100 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 shadow-lg sm:opacity-0 group-hover:opacity-100 transition-all"
+                            className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 shadow-sm hover:bg-rose-50"
                           >
-                            <Trash2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
-                      <div className="flex-1 flex flex-col gap-2 sm:hidden">
-                        <div>
-                          <label className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-1 px-1">
-                            Full Name *
-                          </label>
-                          <input
-                            type="text"
-                            disabled={isHeadEditMode}
-                            value={formData.name}
-                            onChange={(e) =>
-                              setFormData({ ...formData, name: e.target.value })
-                            }
-                            className="w-full h-8 rounded-lg border border-slate-200 px-3 text-[11px] font-bold outline-none focus:border-blue-500 shadow-sm disabled:bg-slate-50 disabled:text-slate-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[9px] font-bold text-slate-500 uppercase tracking-widest block mb-1 px-1">
-                            Email Address *
-                          </label>
-                          <input
-                            type="email"
-                            disabled={isHeadEditMode}
-                            value={formData.email}
-                            onChange={(e) =>
-                              setFormData({ ...formData, email: e.target.value })
-                            }
-                            className="w-full h-8 rounded-lg border border-slate-200 px-3 text-[11px] font-medium outline-none focus:border-blue-500 shadow-sm disabled:bg-slate-50 disabled:text-slate-500"
-                          />
-                        </div>
-                      </div>
-                      <div className="hidden sm:block text-center mt-5 px-4">
-                        <p className="text-[11px] text-slate-400 font-medium leading-relaxed">
-                          Upload a clear, professional photo for the directory.
-                        </p>
-                      </div>
+                      <p className="text-xs text-slate-500 lg:text-center">
+                        Upload a clear profile photo for the directory.
+                      </p>
                     </div>
 
-                    <div className="flex-1 space-y-4 sm:space-y-6">
+                    <div className="flex-1 space-y-5">
                       {isHeadEditMode && (
-                        <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 text-xs font-medium text-blue-900">
-                          Only a Global Admin can modify profile details, login
-                          credentials, account status, or delete accounts. You
-                          can update Staff job titles within your division.
+                        <div className="rounded-xl border border-[#dbeafe] bg-[#eff5ff] px-4 py-3 text-xs font-medium text-[#142352]">
+                          Only a Global Admin can modify login credentials,
+                          account status, or delete accounts.
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        <div className="hidden sm:block">
-                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 px-1">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                             Full Name *
                           </label>
                           <input
@@ -1732,11 +1703,11 @@ export default function EmployeesPage() {
                             onChange={(e) =>
                               setFormData({ ...formData, name: e.target.value })
                             }
-                            className="w-full h-12 rounded-xl border border-slate-200 px-4 text-sm font-bold outline-none focus:border-blue-500 shadow-sm disabled:bg-slate-50 disabled:text-slate-500"
+                            className={inputCls}
                           />
                         </div>
-                        <div className="hidden sm:block">
-                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-2 px-1">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                             Email Address *
                           </label>
                           <input
@@ -1744,36 +1715,35 @@ export default function EmployeesPage() {
                             disabled={isHeadEditMode}
                             value={formData.email}
                             onChange={(e) =>
-                              setFormData({ ...formData, email: e.target.value })
+                              setFormData({
+                                ...formData,
+                                email: e.target.value,
+                              })
                             }
-                            className="w-full h-12 rounded-xl border border-slate-200 px-4 text-sm font-medium outline-none focus:border-blue-500 shadow-sm disabled:bg-slate-50 disabled:text-slate-500"
+                            className={inputCls}
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 sm:mb-2 px-1">
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                             Contact Number
                           </label>
                           <input
-                            type="text"
+                            type="tel"
                             disabled={isHeadEditMode}
                             value={formData.phone}
                             onChange={(e) =>
-                              setFormData({ ...formData, phone: e.target.value })
+                              setFormData({
+                                ...formData,
+                                phone: e.target.value,
+                              })
                             }
-                            className="w-full h-10 sm:h-12 rounded-xl border border-slate-200 px-3 sm:px-4 text-[12px] sm:text-sm font-medium outline-none focus:border-blue-500 shadow-sm disabled:bg-slate-50 disabled:text-slate-500"
+                            className={inputCls}
                           />
                         </div>
                         {!isHeadEditMode && (
                           <div>
-                            <label
-                              className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 sm:mb-2 px-1 truncate"
-                              title={
-                                selectedEmployee
-                                  ? "Reset Password (Optional)"
-                                  : "Initial Password *"
-                              }
-                            >
-                              Sys Password {selectedEmployee ? "(Opt)" : "*"}
+                            <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                              Password {selectedEmployee ? "(Optional)" : "*"}
                             </label>
                             <input
                               type="password"
@@ -1789,59 +1759,35 @@ export default function EmployeesPage() {
                                   password: e.target.value,
                                 })
                               }
-                              className="w-full h-10 sm:h-12 rounded-xl border border-slate-200 px-3 sm:px-4 text-[12px] sm:text-sm font-medium outline-none focus:border-blue-500 shadow-sm placeholder:truncate"
+                              className={inputCls}
                             />
                           </div>
                         )}
                       </div>
 
                       {isAdmin && selectedEmployee && (
-                        <label
-                          className={`flex items-center justify-between gap-4 rounded-xl border p-4 transition ${
-                            isEditingSelf
-                              ? "border-slate-200 bg-slate-50 opacity-70 cursor-not-allowed"
-                              : formData.is_active
-                              ? "border-emerald-200 bg-emerald-50/40 cursor-pointer"
-                              : "border-rose-200 bg-rose-50/50 cursor-pointer"
-                          }`}
-                        >
+                        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#f8fafc] p-4">
                           <div className="flex items-start gap-3">
                             {formData.is_active ? (
-                              <UserCheck className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                              <UserCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                             ) : (
-                              <UserX className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                              <UserX className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
                             )}
                             <div>
-                              <p className="text-sm font-bold text-slate-900">
+                              <p className="text-sm font-bold text-[#0f172a]">
                                 {formData.is_active
                                   ? "Account Active"
                                   : "Account Deactivated"}
                               </p>
-                              <p className="text-xs text-slate-500 mt-0.5">
+                              <p className="mt-0.5 text-xs text-slate-500">
                                 {isEditingSelf
-                                  ? "You cannot deactivate your own active account."
-                                  : "Deactivating immediately blocks login and RLS access while preserving historical records."}
+                                  ? "You cannot deactivate your own account."
+                                  : "Deactivating blocks login while preserving history."}
                               </p>
                             </div>
                           </div>
-                          <span
-                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                              formData.is_active
-                                ? "bg-emerald-600"
-                                : "bg-rose-500"
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                formData.is_active
-                                  ? "translate-x-6"
-                                  : "translate-x-1"
-                              }`}
-                            />
-                          </span>
                           <input
                             type="checkbox"
-                            className="sr-only"
                             disabled={isEditingSelf}
                             checked={formData.is_active}
                             onChange={(e) =>
@@ -1850,26 +1796,27 @@ export default function EmployeesPage() {
                                 is_active: e.target.checked,
                               })
                             }
+                            className="h-5 w-5 rounded border-slate-300 text-[#1f2f7a]"
                           />
                         </label>
                       )}
 
-                      <div className="mt-6 border-t border-slate-100 pt-6">
-                        <div className="flex items-center justify-between mb-4">
-                          <h4 className="text-[11px] sm:text-[12px] font-bold text-slate-800 tracking-tight flex items-center gap-2">
-                            <Briefcase className="h-4 w-4 text-blue-600" />{" "}
+                      <div className="border-t border-slate-100 pt-5">
+                        <div className="mb-3.5 flex items-center justify-between">
+                          <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0f172a]">
+                            <Briefcase className="h-4 w-4 text-[#1f2f7a]" />{" "}
                             Company Assignments
                           </h4>
                           <button
                             type="button"
                             onClick={addCompanyRoleForm}
-                            className="text-[10px] font-bold bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors flex items-center gap-1"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#eff5ff] px-3 py-1.5 text-xs font-bold text-[#1f2f7a] hover:bg-blue-100"
                           >
-                            <Plus className="h-3 w-3" /> Add Role
+                            <Plus className="h-3.5 w-3.5" /> Add Role
                           </button>
                         </div>
 
-                        <div className="space-y-4">
+                        <div className="space-y-3">
                           {formData.company_roles.map((cr, idx) => {
                             const rowCompanyNum = cr.company_id
                               ? parseInt(cr.company_id, 10)
@@ -1883,29 +1830,30 @@ export default function EmployeesPage() {
                             return (
                               <div
                                 key={cr.id || idx}
-                                className="p-4 sm:p-5 rounded-xl sm:rounded-2xl bg-slate-50 border border-slate-200 relative group"
+                                className="relative rounded-2xl border border-slate-200 bg-[#f8fafc] p-4"
                               >
                                 {formData.company_roles.length > 1 &&
                                   !isHeadEditMode && (
                                     <button
                                       type="button"
                                       onClick={() => removeCompanyRoleForm(idx)}
-                                      className="absolute -top-2 -right-2 h-6 w-6 bg-white border border-rose-100 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 shadow-sm z-10"
+                                      className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 shadow-xs hover:bg-rose-50"
                                     >
-                                      <X className="h-3 w-3" />
+                                      <X className="h-3.5 w-3.5" />
                                     </button>
                                   )}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                                   {(isGlobalAdminView ||
                                     assignableCompanies.length > 1) && (
                                     <div className="sm:col-span-2">
-                                      <label className="text-[9px] sm:text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-2 px-1">
+                                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                         Company / Subsidiary
                                       </label>
                                       <select
-                                        disabled={Boolean(
-                                          isHeadEditMode && cr.id
-                                        ) || isOutOfHeadScope}
+                                        disabled={
+                                          Boolean(isHeadEditMode && cr.id) ||
+                                          isOutOfHeadScope
+                                        }
                                         value={cr.company_id}
                                         onChange={(e) =>
                                           handleRoleChange(
@@ -1914,11 +1862,11 @@ export default function EmployeesPage() {
                                             e.target.value
                                           )
                                         }
-                                        className="w-full h-10 sm:h-12 rounded-xl border border-slate-200 bg-white px-3 sm:px-4 text-[12px] sm:text-sm font-bold outline-none cursor-pointer focus:border-blue-500 disabled:bg-slate-100 disabled:text-slate-500"
+                                        className={inputCls}
                                       >
                                         {isAdmin && (
                                           <option value="">
-                                            No specific company (Global / Cross-Company)
+                                            No specific company (Global)
                                           </option>
                                         )}
                                         {assignableCompanies.map((c) => (
@@ -1933,13 +1881,13 @@ export default function EmployeesPage() {
                                     </div>
                                   )}
                                   <div>
-                                    <label className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 px-1">
+                                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                       Job Title
                                     </label>
                                     <input
                                       type="text"
                                       disabled={isOutOfHeadScope}
-                                      placeholder="e.g., Faculty, Project Manager"
+                                      placeholder="e.g., Junior Designer"
                                       value={cr.role}
                                       onChange={(e) =>
                                         handleRoleChange(
@@ -1948,11 +1896,11 @@ export default function EmployeesPage() {
                                           e.target.value
                                         )
                                       }
-                                      className="w-full h-10 rounded-xl border border-slate-200 px-3 text-[12px] sm:text-sm font-medium outline-none bg-white focus:border-blue-500 shadow-sm disabled:bg-slate-100 disabled:text-slate-500"
+                                      className={inputCls}
                                     />
                                   </div>
                                   <div>
-                                    <label className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 px-1">
+                                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                       Access Level
                                     </label>
                                     <select
@@ -1965,7 +1913,7 @@ export default function EmployeesPage() {
                                           e.target.value
                                         )
                                       }
-                                      className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-[12px] sm:text-sm font-bold outline-none cursor-pointer focus:border-blue-500 disabled:bg-slate-100 disabled:text-slate-500"
+                                      className={inputCls}
                                     >
                                       <option value="user">
                                         {ROLE_LABELS.user}
@@ -1997,18 +1945,14 @@ export default function EmployeesPage() {
                     </div>
                   </div>
 
-                  <div className="p-4 sm:p-6 border-t border-slate-100 bg-[#FAFCFF] flex justify-end items-center gap-2 sm:gap-4 shrink-0">
+                  <div className="flex shrink-0 items-center gap-2.5 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
                     {selectedEmployee && isAdmin && (
                       <button
                         type="button"
-                        onClick={handleDeleteEmployee}
+                        onClick={() => void handleDeleteEmployee()}
                         disabled={saveStatus !== "idle" || isEditingSelf}
-                        title={
-                          isEditingSelf
-                            ? "You cannot delete your own account"
-                            : "Permanently delete employee"
-                        }
-                        className="border border-rose-200 text-rose-600 bg-white hover:bg-rose-50 rounded-xl h-10 sm:h-12 px-3 sm:px-5 shadow-sm mr-auto disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="mr-auto flex h-11 w-11 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                        title="Delete employee"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -2016,40 +1960,25 @@ export default function EmployeesPage() {
                     <button
                       type="button"
                       onClick={() => setIsModalOpen(false)}
-                      className="rounded-xl border border-slate-200 bg-white h-10 sm:h-12 px-4 sm:px-8 font-bold text-[12px] sm:text-sm text-slate-600 hover:bg-slate-50 shadow-sm flex-1 sm:flex-none"
+                      className={`${btnSecondary} flex-1 sm:flex-none`}
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
-                      onClick={handleSaveEmployee}
+                      onClick={() => void handleSaveEmployee()}
                       disabled={saveStatus !== "idle" || !hasChanges}
-                      className={`rounded-xl h-10 sm:h-12 px-6 sm:px-10 font-bold text-[12px] sm:text-sm shadow-md transition-all flex-1 sm:flex-none flex items-center justify-center ${
-                        hasChanges
-                          ? "bg-gradient-to-r from-blue-900 to-indigo-800 text-white hover:shadow-lg"
-                          : "bg-slate-100 text-slate-400 opacity-60 cursor-not-allowed border border-slate-200 shadow-none"
-                      }`}
+                      className={`${btnPrimary} flex-1 sm:flex-none`}
                     >
-                      {saveStatus === "compressing" && (
+                      {saveStatus !== "idle" ? (
                         <>
-                          <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />{" "}
-                          Compressing...
+                          <Loader2 className="h-4 w-4 animate-spin" /> Saving...
                         </>
+                      ) : hasChanges ? (
+                        "Save Record"
+                      ) : (
+                        "Saved"
                       )}
-                      {saveStatus === "uploading" && (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />{" "}
-                          Uploading...
-                        </>
-                      )}
-                      {saveStatus === "saving" && (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />{" "}
-                          Saving...
-                        </>
-                      )}
-                      {saveStatus === "idle" &&
-                        (hasChanges ? "Save Record" : "Saved")}
                     </button>
                   </div>
                 </motion.div>
@@ -2059,25 +1988,26 @@ export default function EmployeesPage() {
           document.body
         )}
 
-        {/* --- LINK EXISTING EMPLOYEE MODAL --- */}
+        {/* Link Existing Employee Modal */}
         {createPortal(
           <AnimatePresence>
             {isConfirmingExisting && existingNetworkEmployee && (
-              <div className="fixed inset-0 z-[10010] flex flex-col items-center justify-center sm:p-4 bg-slate-900/60 backdrop-blur-md">
+              <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
                 <motion.div
-                  initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                  initial={{ opacity: 0, y: 20, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                  className="bg-white rounded-3xl shadow-2xl w-full max-w-md flex flex-col overflow-hidden border border-slate-100"
+                  exit={{ opacity: 0, y: 20, scale: 0.98 }}
+                  className="flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl"
                 >
-                  <div className="p-6 sm:p-8 text-center bg-gradient-to-b from-indigo-50 to-white border-b border-indigo-100 relative shrink-0">
+                  <div className="relative shrink-0 border-b border-slate-100 bg-[#f8fafc] p-6 text-center">
                     <button
+                      type="button"
                       onClick={() => setIsConfirmingExisting(false)}
-                      className="absolute top-4 right-4 h-8 w-8 bg-white border border-slate-200 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 shadow-sm transition-colors"
+                      className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a]"
                     >
                       <X className="h-4 w-4" />
                     </button>
-                    <div className="h-16 w-16 sm:h-20 sm:w-20 mx-auto bg-white rounded-full flex items-center justify-center mb-4 border border-indigo-200 shadow-sm overflow-hidden text-2xl font-bold text-indigo-400">
+                    <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-xl font-bold text-[#142352]">
                       {existingNetworkEmployee.profile_image_url ? (
                         <img
                           src={existingNetworkEmployee.profile_image_url}
@@ -2088,127 +2018,124 @@ export default function EmployeesPage() {
                         existingNetworkEmployee.name?.charAt(0).toUpperCase()
                       )}
                     </div>
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                    <h3 className="text-lg font-bold text-[#0f172a]">
                       {existingNetworkEmployee.name}
                     </h3>
                     {existingNetworkEmployee.email && (
-                      <p className="text-xs text-slate-500 font-medium flex items-center justify-center gap-1 mt-1">
-                        <Mail className="h-3 w-3" />{" "}
+                      <p className="mt-1 text-xs text-slate-500">
                         {existingNetworkEmployee.email}
                       </p>
                     )}
                   </div>
 
-                  <div className="p-6 sm:p-8 bg-white space-y-4">
-                    <div className="bg-indigo-50/50 border border-indigo-100 p-4 rounded-xl text-center">
-                      <p className="text-xs text-indigo-900 font-medium leading-relaxed">
-                        This person is already in the Zac Holdings network.
-                        Assign them a role below to link them to a company.
-                      </p>
+                  <div className="space-y-4 bg-white p-5 sm:p-6">
+                    <div className="rounded-xl border border-[#dbeafe] bg-[#eff5ff] p-3.5 text-center text-xs font-medium text-[#142352]">
+                      This person already exists in Zac Holdings. Assign a role
+                      below to link them.
                     </div>
 
-                    <div className="space-y-4">
-                      {(isGlobalAdminView || assignableCompanies.length > 1) && (
-                        <div>
-                          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 px-1">
-                            Assign to Company
-                          </label>
-                          <select
-                            value={linkRoleData.company_id}
-                            onChange={(e) =>
-                              setLinkRoleData({
-                                ...linkRoleData,
-                                company_id: e.target.value,
-                              })
-                            }
-                            className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-none cursor-pointer focus:border-indigo-500 shadow-sm"
-                          >
-                            {isAdmin && (
-                              <option value="">
-                                No specific company (Global / Cross-Company)
-                              </option>
-                            )}
-                            {assignableCompanies.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                                {c.status === "on_hold" ? " (On Hold)" : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                    {(isGlobalAdminView || assignableCompanies.length > 1) && (
                       <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 px-1">
-                          Job Title / Role
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g., Senior Developer"
-                          value={linkRoleData.role}
-                          onChange={(e) =>
-                            setLinkRoleData({
-                              ...linkRoleData,
-                              role: e.target.value,
-                            })
-                          }
-                          className="w-full h-11 rounded-xl border border-slate-200 px-3 text-sm font-medium outline-none focus:border-indigo-500 shadow-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5 px-1">
-                          Access Level
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Assign to Company
                         </label>
                         <select
-                          disabled={!isAdmin}
-                          value={linkRoleData.access_level}
+                          value={linkRoleData.company_id}
                           onChange={(e) =>
                             setLinkRoleData({
                               ...linkRoleData,
-                              access_level: e.target.value as AccessLevel,
+                              company_id: e.target.value,
                             })
                           }
-                          className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold outline-none cursor-pointer focus:border-indigo-500 shadow-sm disabled:bg-slate-100 disabled:text-slate-500"
+                          className={inputCls}
                         >
-                          <option value="user">{ROLE_LABELS.user}</option>
                           {isAdmin && (
-                            <>
-                              <option value="ops_manager">
-                                {ROLE_LABELS.ops_manager}
-                              </option>
-                              <option value="marketing_central">
-                                {ROLE_LABELS.marketing_central}
-                              </option>
-                              <option value="head">{ROLE_LABELS.head}</option>
-                              <option value="admin">{ROLE_LABELS.admin}</option>
-                            </>
+                            <option value="">No specific company (Global)</option>
                           )}
+                          {assignableCompanies.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                              {c.status === "on_hold" ? " (On Hold)" : ""}
+                            </option>
+                          ))}
                         </select>
                       </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Job Title / Role
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g., Junior Designer"
+                        value={linkRoleData.role}
+                        onChange={(e) =>
+                          setLinkRoleData({
+                            ...linkRoleData,
+                            role: e.target.value,
+                          })
+                        }
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Access Level
+                      </label>
+                      <select
+                        disabled={!isAdmin}
+                        value={linkRoleData.access_level}
+                        onChange={(e) =>
+                          setLinkRoleData({
+                            ...linkRoleData,
+                            access_level: e.target.value as AccessLevel,
+                          })
+                        }
+                        className={inputCls}
+                      >
+                        <option value="user">{ROLE_LABELS.user}</option>
+                        {isAdmin && (
+                          <>
+                            <option value="ops_manager">
+                              {ROLE_LABELS.ops_manager}
+                            </option>
+                            <option value="marketing_central">
+                              {ROLE_LABELS.marketing_central}
+                            </option>
+                            <option value="head">{ROLE_LABELS.head}</option>
+                            <option value="admin">{ROLE_LABELS.admin}</option>
+                          </>
+                        )}
+                      </select>
                     </div>
                   </div>
 
-                  <div className="p-4 sm:p-6 border-t border-slate-100 bg-[#FAFCFF] flex justify-end gap-3 shrink-0">
+                  <div className="flex shrink-0 gap-2.5 border-t border-slate-200 bg-[#f8fafc] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-6">
                     <button
+                      type="button"
                       onClick={() => {
                         setIsConfirmingExisting(false);
                         setExistingNetworkEmployee(null);
                         setSaveStatus("idle");
                       }}
-                      className="rounded-xl border border-slate-200 bg-white h-11 px-6 font-bold text-sm text-slate-600 hover:bg-slate-50 transition-colors w-full sm:w-auto shadow-sm"
+                      className={`${btnSecondary} flex-1 sm:flex-none`}
                     >
                       Cancel
                     </button>
                     <button
-                      onClick={handleConfirmExistingEmployee}
+                      type="button"
+                      onClick={() => void handleConfirmExistingEmployee()}
                       disabled={
                         saveStatus === "saving" || !linkRoleData.role.trim()
                       }
-                      className="bg-indigo-600 text-white rounded-xl h-11 px-8 font-bold text-sm shadow-md hover:bg-indigo-700 hover:shadow-lg transition-all flex items-center justify-center w-full sm:w-auto disabled:opacity-50 disabled:hover:shadow-none"
+                      className={`${btnPrimary} flex-1 sm:flex-none`}
                     >
                       {saveStatus === "saving" ? (
                         <>
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />{" "}
-                          Processing...
+                          <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                          Linking...
                         </>
                       ) : (
                         "Confirm & Link Role"
@@ -2222,7 +2149,7 @@ export default function EmployeesPage() {
           document.body
         )}
 
-        {/* --- LEDGER MODAL --- */}
+        {/* Ledger Modal */}
         {createPortal(
           <AnimatePresence>
             {isLedgerOpen && ledgerEmployee && (
@@ -2231,37 +2158,40 @@ export default function EmployeesPage() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setIsLedgerOpen(false)}
-                className="fixed inset-0 z-[10000] flex flex-col items-center justify-center max-sm:px-4 max-sm:pt-20 max-sm:pb-[110px] sm:p-4 bg-slate-900/40 backdrop-blur-sm"
+                className="fixed inset-0 z-[10000] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
               >
                 <motion.div
-                  initial={{ opacity: 0, y: 40, scale: 0.95 }}
+                  initial={{ opacity: 0, y: 24, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 40, scale: 0.95 }}
+                  exit={{ opacity: 0, y: 24, scale: 0.98 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="bg-white rounded-[2rem] sm:rounded-[2.5rem] shadow-2xl w-full max-w-2xl max-h-full sm:max-h-[85svh] flex flex-col overflow-hidden border border-slate-100"
+                  className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-h-[85svh] sm:rounded-3xl"
                 >
-                  <div className="p-6 sm:p-8 text-center bg-gradient-to-b from-slate-50 to-white border-b border-slate-100 relative shrink-0">
-                    <div className="absolute top-4 sm:top-6 right-4 sm:right-6 flex gap-2">
+                  <div className="relative shrink-0 border-b border-slate-100 bg-[#f8fafc] p-6 text-center">
+                    <div className="absolute right-4 top-4 flex gap-2">
                       {canManageEmployeeFinance(ledgerEmployee) && (
                         <button
+                          type="button"
                           onClick={() => setShowEmpPaymentForm(true)}
-                          className="h-8 w-8 bg-emerald-50 border border-emerald-100 rounded-full flex items-center justify-center text-emerald-600 hover:bg-emerald-100 shadow-sm transition-colors"
+                          className="flex h-9 w-9 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                           title="Issue Payout"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
                       )}
                       <button
+                        type="button"
                         onClick={() => setIsLedgerOpen(false)}
-                        className="h-8 w-8 bg-white border border-slate-100 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 shadow-sm transition-colors"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-[#0f172a]"
                       >
                         <X className="h-4 w-4" />
                       </button>
                     </div>
-                    <div className="h-14 w-14 sm:h-16 sm:w-16 mx-auto bg-white rounded-full flex items-center justify-center mb-3 sm:mb-4 border border-slate-200 shadow-sm overflow-hidden text-lg sm:text-xl font-bold text-slate-400">
+                    <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eff5ff] text-xl font-bold text-[#142352]">
                       {ledgerEmployee.profile_image_url ? (
                         <img
                           src={ledgerEmployee.profile_image_url}
+                          alt=""
                           className="h-full w-full object-cover"
                         />
                       ) : ledgerEmployee.name ? (
@@ -2270,15 +2200,17 @@ export default function EmployeesPage() {
                         "U"
                       )}
                     </div>
-                    <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                      {ledgerEmployee.name}'s Ledger
+                    <h3 className="text-lg font-bold text-[#0f172a] sm:text-xl">
+                      {ledgerEmployee.name}&apos;s Ledger
                     </h3>
-                    <p className="text-[9px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">
+                    <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                       Payment Ledger
                     </p>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-8 space-y-6 sm:space-y-8 bg-white max-sm:[&::-webkit-scrollbar]:hidden max-sm:[-ms-overflow-style:none] max-sm:[scrollbar-width:none]">
+                  <div
+                    className={`flex-1 space-y-6 overflow-y-auto overscroll-contain bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 ${hideScrollbar}`}
+                  >
                     {(() => {
                       const { totalAllocated, totalPaid, balanceDue, payments } =
                         getFinancials(ledgerEmployee.id);
@@ -2297,13 +2229,13 @@ export default function EmployeesPage() {
                       return (
                         <>
                           {showEmpPaymentForm && (
-                            <div className="bg-emerald-50/50 border border-emerald-100 rounded-2xl p-4 sm:p-6 mb-6">
-                              <h4 className="text-[10px] sm:text-[11px] font-bold text-emerald-800 uppercase tracking-widest mb-3 sm:mb-4">
+                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:p-5">
+                              <h4 className="mb-3.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
                                 Record New Transaction
                               </h4>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-5">
-                                <div className="flex flex-col justify-start">
-                                  <label className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block mb-1">
+                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-bold uppercase text-emerald-700">
                                     Amount (₹) *
                                   </label>
                                   <input
@@ -2315,57 +2247,11 @@ export default function EmployeesPage() {
                                         amount: e.target.value,
                                       })
                                     }
-                                    className="w-full h-10 sm:h-11 border border-emerald-200 rounded-xl px-3 outline-none focus:border-emerald-500 font-black text-emerald-700 bg-white"
+                                    className={`${inputCls} font-black tabular-nums text-emerald-700`}
                                   />
-                                  <AnimatePresence>
-                                    {empPaymentForm.project_id && (
-                                      <motion.div
-                                        initial={{ opacity: 0, height: 0 }}
-                                        animate={{ opacity: 1, height: "auto" }}
-                                        exit={{ opacity: 0, height: 0 }}
-                                        className="overflow-hidden"
-                                      >
-                                        {(() => {
-                                          const due = getProjectDue(
-                                            ledgerEmployee.id,
-                                            empPaymentForm.project_id
-                                          );
-                                          const entered =
-                                            parseFloat(
-                                              empPaymentForm.amount.toString()
-                                            ) || 0;
-                                          const remaining = due - entered;
-                                          if (remaining > 0)
-                                            return (
-                                              <p className="text-[10px] font-bold mt-1.5 flex items-center gap-1 text-amber-600">
-                                                <AlertCircle className="h-3 w-3" />{" "}
-                                                Remaining Due: ₹
-                                                {remaining.toLocaleString()}
-                                              </p>
-                                            );
-                                          if (remaining === 0)
-                                            return (
-                                              <p className="text-[10px] font-bold mt-1.5 flex items-center gap-1 text-emerald-600">
-                                                <CheckCircle2 className="h-3 w-3" />{" "}
-                                                Fully Settled
-                                              </p>
-                                            );
-                                          return (
-                                            <p className="text-[10px] font-bold mt-1.5 flex items-center gap-1 text-indigo-600">
-                                              <CheckCircle2 className="h-3 w-3" />{" "}
-                                              Due: ₹0 | Bonus: ₹
-                                              {Math.abs(
-                                                remaining
-                                              ).toLocaleString()}
-                                            </p>
-                                          );
-                                        })()}
-                                      </motion.div>
-                                    )}
-                                  </AnimatePresence>
                                 </div>
                                 <div>
-                                  <label className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block mb-1">
+                                  <label className="mb-1 block text-[10px] font-bold uppercase text-emerald-700">
                                     Date
                                   </label>
                                   <input
@@ -2377,11 +2263,11 @@ export default function EmployeesPage() {
                                         payment_date: e.target.value,
                                       })
                                     }
-                                    className="w-full h-10 sm:h-11 border border-emerald-200 rounded-xl px-3 outline-none focus:border-emerald-500 font-medium text-[12px] sm:text-sm bg-white"
+                                    className={inputCls}
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block mb-1">
+                                  <label className="mb-1 block text-[10px] font-bold uppercase text-emerald-700">
                                     Type
                                   </label>
                                   <select
@@ -2392,7 +2278,7 @@ export default function EmployeesPage() {
                                         payment_type: e.target.value,
                                       })
                                     }
-                                    className="w-full h-10 sm:h-11 border border-emerald-200 rounded-xl px-3 outline-none focus:border-emerald-500 font-bold text-[12px] sm:text-sm bg-white cursor-pointer"
+                                    className={inputCls}
                                   >
                                     <option>Advance</option>
                                     <option>Installment</option>
@@ -2402,8 +2288,8 @@ export default function EmployeesPage() {
                                   </select>
                                 </div>
                                 <div>
-                                  <label className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block mb-1 truncate">
-                                    Link Project (Assigned Only)
+                                  <label className="mb-1 block text-[10px] font-bold uppercase text-emerald-700">
+                                    Link Project
                                   </label>
                                   <select
                                     value={empPaymentForm.project_id}
@@ -2423,11 +2309,9 @@ export default function EmployeesPage() {
                                         amount: newAmount,
                                       });
                                     }}
-                                    className="w-full h-10 sm:h-11 border border-emerald-200 rounded-xl px-3 outline-none focus:border-emerald-500 font-medium text-[12px] sm:text-sm bg-white cursor-pointer"
+                                    className={inputCls}
                                   >
-                                    <option value="">
-                                      -- General Payment --
-                                    </option>
+                                    <option value="">-- General Payment --</option>
                                     {assignedProjects.map((p) => (
                                       <option key={p.id} value={p.id}>
                                         {p.name}
@@ -2435,8 +2319,8 @@ export default function EmployeesPage() {
                                     ))}
                                   </select>
                                 </div>
-                                <div className="sm:col-span-2 mt-1">
-                                  <label className="text-[9px] sm:text-[10px] font-bold text-emerald-600 uppercase block mb-1">
+                                <div className="sm:col-span-2">
+                                  <label className="mb-1 block text-[10px] font-bold uppercase text-emerald-700">
                                     Notes / Ref (Optional)
                                   </label>
                                   <input
@@ -2449,26 +2333,28 @@ export default function EmployeesPage() {
                                         notes: e.target.value,
                                       })
                                     }
-                                    className="w-full h-10 sm:h-11 border border-emerald-200 rounded-xl px-3 outline-none focus:border-emerald-500 font-medium text-[12px] sm:text-sm bg-white"
+                                    className={inputCls}
                                   />
                                 </div>
                               </div>
-                              <div className="flex justify-end gap-2 mt-2">
+                              <div className="mt-4 flex gap-2 sm:justify-end">
                                 <button
+                                  type="button"
                                   onClick={() => setShowEmpPaymentForm(false)}
-                                  className="h-10 px-4 sm:px-5 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-white rounded-xl border border-slate-200 transition-colors flex-1 sm:flex-none"
+                                  className={`${btnSecondary} flex-1 sm:flex-none`}
                                 >
                                   Cancel
                                 </button>
                                 <button
-                                  onClick={handleRecordEmployeePayment}
+                                  type="button"
+                                  onClick={() => void handleRecordEmployeePayment()}
                                   disabled={isSavingLedger}
-                                  className="h-10 px-4 sm:px-8 text-[11px] sm:text-xs font-bold text-white bg-gradient-to-r from-emerald-500 to-emerald-600 hover:shadow-lg hover:-translate-y-0.5 rounded-xl shadow-md transition-all flex-1 sm:flex-none flex items-center justify-center"
+                                  className="inline-flex min-h-[42px] flex-1 items-center justify-center rounded-full bg-emerald-600 px-6 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 sm:flex-none"
                                 >
                                   {isSavingLedger ? (
                                     <>
-                                      <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />{" "}
-                                      Processing...
+                                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />{" "}
+                                      Saving...
                                     </>
                                   ) : (
                                     "Record Payment"
@@ -2478,58 +2364,58 @@ export default function EmployeesPage() {
                             </div>
                           )}
 
-                          <div className="grid grid-cols-3 gap-2 sm:gap-4">
-                            <div className="bg-slate-50 rounded-xl sm:rounded-2xl p-3 sm:p-5 text-center border border-slate-100">
-                              <p className="text-[8px] sm:text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1 sm:mb-1.5">
-                                Total Earned
+                          <div className="grid grid-cols-3 gap-2.5 sm:gap-4 tabular-nums">
+                            <div className="rounded-2xl border border-slate-200 bg-[#f8fafc] p-3 text-center sm:p-5">
+                              <p className="mb-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                Earned
                               </p>
-                              <p className="text-[13px] sm:text-xl font-black text-slate-800">
-                                ₹{totalAllocated.toLocaleString()}
+                              <p className="text-sm font-black text-[#0f172a] sm:text-xl">
+                                {money(totalAllocated)}
                               </p>
                             </div>
-                            <div className="bg-emerald-50 rounded-xl sm:rounded-2xl p-3 sm:p-5 text-center border border-emerald-100">
-                              <p className="text-[8px] sm:text-[9px] font-bold text-emerald-600 uppercase tracking-widest mb-1 sm:mb-1.5">
-                                Total Paid
+                            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-center sm:p-5">
+                              <p className="mb-1 text-[9px] font-bold uppercase tracking-wider text-emerald-700">
+                                Paid
                               </p>
-                              <p className="text-[13px] sm:text-xl font-black text-emerald-700">
-                                ₹{totalPaid.toLocaleString()}
+                              <p className="text-sm font-black text-emerald-800 sm:text-xl">
+                                {money(totalPaid)}
                               </p>
                             </div>
                             <div
-                              className={`rounded-xl sm:rounded-2xl p-3 sm:p-5 text-center border ${
+                              className={`rounded-2xl border p-3 text-center sm:p-5 ${
                                 balanceDue > 0
-                                  ? "bg-amber-50 border-amber-200"
-                                  : "bg-slate-50 border-slate-100"
+                                  ? "border-amber-200 bg-amber-50"
+                                  : "border-slate-200 bg-[#f8fafc]"
                               }`}
                             >
                               <p
-                                className={`text-[8px] sm:text-[9px] font-bold uppercase tracking-widest mb-1 sm:mb-1.5 ${
+                                className={`mb-1 text-[9px] font-bold uppercase tracking-wider ${
                                   balanceDue > 0
-                                    ? "text-amber-600"
+                                    ? "text-amber-700"
                                     : "text-slate-400"
                                 }`}
                               >
-                                Balance Due
+                                Due
                               </p>
                               <p
-                                className={`text-[13px] sm:text-xl font-black ${
+                                className={`text-sm font-black sm:text-xl ${
                                   balanceDue > 0
-                                    ? "text-amber-600"
+                                    ? "text-amber-700"
                                     : "text-slate-400"
                                 }`}
                               >
-                                ₹{balanceDue.toLocaleString()}
+                                {money(balanceDue)}
                               </p>
                             </div>
                           </div>
 
                           <div>
-                            <h4 className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest mb-3 sm:mb-4 border-b border-slate-100 pb-2">
+                            <h4 className="mb-3 border-b border-slate-100 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                               Recent Transactions
                             </h4>
-                            <div className="space-y-2 sm:space-y-3">
+                            <div className="space-y-2.5">
                               {payments.length === 0 ? (
-                                <p className="text-[12px] sm:text-sm italic text-slate-400 text-center py-4">
+                                <p className="py-4 text-center text-sm italic text-slate-400">
                                   No payments recorded yet.
                                 </p>
                               ) : (
@@ -2542,14 +2428,14 @@ export default function EmployeesPage() {
                                   .map((p) => (
                                     <div
                                       key={p.id}
-                                      className="flex justify-between items-center bg-slate-50 p-3 sm:p-4 rounded-xl border border-slate-100 group"
+                                      className="group flex items-center justify-between rounded-xl border border-slate-200 bg-[#f8fafc] p-3.5"
                                     >
-                                      <div className="flex items-center gap-2 sm:gap-3 min-w-0 pr-2">
-                                        <div className="h-6 w-6 sm:h-8 sm:w-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                                          <CheckCircle2 className="h-3 w-3 sm:h-4 sm:w-4" />
+                                      <div className="flex min-w-0 items-center gap-3 pr-2">
+                                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                                          <CheckCircle2 className="h-4 w-4" />
                                         </div>
                                         <div className="min-w-0">
-                                          <p className="text-[12px] sm:text-[13px] font-bold text-slate-900 truncate">
+                                          <p className="truncate text-xs font-bold text-[#0f172a] sm:text-sm">
                                             {p.project_id
                                               ? projects.find(
                                                   (proj) =>
@@ -2557,33 +2443,33 @@ export default function EmployeesPage() {
                                                 )?.name
                                               : "General / Misc Payment"}
                                           </p>
-                                          <p className="text-[8px] sm:text-[10px] text-slate-500 uppercase tracking-widest mt-0.5 truncate">
+                                          <p className="truncate text-[10px] text-slate-500 tabular-nums">
                                             {p.payment_date
                                               ? new Date(
                                                   p.payment_date
                                                 ).toLocaleDateString()
                                               : "N/A"}{" "}
-                                            {p.payment_type}{" "}
-                                            {p.notes && `• Ref: ${p.notes}`}
+                                            · {p.payment_type}
+                                            {p.notes && ` · ${p.notes}`}
                                           </p>
                                         </div>
                                       </div>
-                                      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                                        <p className="text-[13px] sm:text-[15px] font-black text-emerald-600">
-                                          + ₹
-                                          {parseFloat(
-                                            p.amount || 0
-                                          ).toLocaleString()}
+                                      <div className="flex shrink-0 items-center gap-2">
+                                        <p className="text-sm font-black tabular-nums text-emerald-700">
+                                          +{money(parseFloat(p.amount || 0))}
                                         </p>
                                         {isAdmin && (
                                           <button
+                                            type="button"
                                             onClick={() =>
-                                              handleDeletePaymentRecord(p.id)
+                                              void handleDeletePaymentRecord(
+                                                p.id
+                                              )
                                             }
-                                            className="sm:opacity-0 group-hover:opacity-100 transition-opacity text-rose-400 hover:text-rose-600 bg-rose-50 p-1.5 rounded-lg"
+                                            className="rounded-lg bg-rose-50 p-1.5 text-rose-500 hover:bg-rose-100 hover:text-rose-700"
                                             title="Delete Payment"
                                           >
-                                            <Trash2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                            <Trash2 className="h-3.5 w-3.5" />
                                           </button>
                                         )}
                                       </div>
