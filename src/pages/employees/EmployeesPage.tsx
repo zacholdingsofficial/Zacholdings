@@ -288,11 +288,13 @@ export default function EmployeesPage() {
     if (isAdmin) return true;
     if (!isHead) return false;
     const assignments = getAssignments(emp);
+    const isTargetGlobalAdmin =
+      emp.access_level === "admin" ||
+      assignments.some((cr: any) => cr.access_level === "admin");
+    if (isTargetGlobalAdmin) return false;
     return assignments.some(
       (cr: any) =>
-        cr.company_id != null &&
-        scopeCompanyIds.includes(Number(cr.company_id)) &&
-        (cr.access_level || "user") === "user"
+        cr.company_id != null && scopeCompanyIds.includes(Number(cr.company_id))
     );
   };
 
@@ -583,43 +585,6 @@ export default function EmployeesPage() {
     const isEditingSelf =
       selectedEmployee && Number(selectedEmployee.id) === Number(employeeId);
 
-    if (selectedEmployee && !isAdmin) {
-      setSaveStatus("saving");
-      try {
-        for (const cr of formData.company_roles) {
-          if (!cr.company_id) continue;
-          const compNum = parseInt(cr.company_id, 10);
-          if (!scopeCompanyIds.includes(compNum)) continue;
-          if (cr.access_level !== "user") continue;
-
-          if (cr.id) {
-            const { error } = await supabase
-              .from("employee_company_roles")
-              .update({ role: cr.role.trim() })
-              .eq("id", cr.id);
-            if (error) throw error;
-          } else {
-            const { error } = await supabase
-              .from("employee_company_roles")
-              .insert({
-                employee_id: selectedEmployee.id,
-                company_id: compNum,
-                role: cr.role.trim(),
-                access_level: "user",
-              });
-            if (error) throw error;
-          }
-        }
-        await fetchAllData();
-        setIsModalOpen(false);
-      } catch (error: any) {
-        alert(error.message);
-      } finally {
-        setSaveStatus("idle");
-      }
-      return;
-    }
-
     const normalizedEmail = formData.email.trim().toLowerCase();
     if (!formData.name.trim() || !normalizedEmail) {
       return alert("Name and Email are required.");
@@ -686,7 +651,9 @@ export default function EmployeesPage() {
         .map((cr) => ({
           company_id: cr.company_id ? parseInt(cr.company_id, 10) : null,
           role: cr.role.trim(),
-          access_level: (isAdmin ? cr.access_level : "user") as AccessLevel,
+          access_level: (
+            !isAdmin && cr.access_level === "admin" ? "head" : cr.access_level
+          ) as AccessLevel,
         }));
 
       const highestRole = getHighestAccessLevel(
@@ -707,16 +674,16 @@ export default function EmployeesPage() {
         email: normalizedEmail,
         phone: formData.phone.trim() || null,
         profile_image_url: finalImageUrl,
-        access_level: isAdmin ? highestRole : "user",
+        access_level:
+          !isAdmin && highestRole === "admin" ? "head" : highestRole,
         company_id: primaryCompanyId,
         role: validRoleEntries[0]?.role || null,
-        is_active: isAdmin ? formData.is_active : true,
+        is_active: formData.is_active,
       };
 
       let finalEmployeeId = selectedEmployee?.id;
 
       if (!selectedEmployee) {
-        // Insert employees row first so a duplicate/existing Auth identity can link cleanly
         const { data: newEmp, error: empError } = await supabase
           .from("employees")
           .insert([corePayload])
@@ -821,9 +788,10 @@ export default function EmployeesPage() {
 
     setSaveStatus("saving");
     try {
-      const assignedLevel: AccessLevel = isAdmin
-        ? linkRoleData.access_level
-        : "user";
+      const assignedLevel: AccessLevel =
+        !isAdmin && linkRoleData.access_level === "admin"
+          ? "head"
+          : linkRoleData.access_level;
       const payload = {
         employee_id: existingNetworkEmployee.id,
         company_id: linkRoleData.company_id
@@ -857,7 +825,10 @@ export default function EmployeesPage() {
   };
 
   const handleDeleteEmployee = async () => {
-    if (!selectedEmployee || !isAdmin) return;
+    if (!selectedEmployee || (!isAdmin && !isHead)) return;
+    if (!isAdmin && !canHeadEditEmployee(selectedEmployee)) {
+      return alert("You cannot delete a Global Admin account.");
+    }
     if (Number(selectedEmployee.id) === Number(employeeId)) {
       return alert("You cannot delete your own active account.");
     }
@@ -988,7 +959,6 @@ export default function EmployeesPage() {
   const isEditingSelf = Boolean(
     selectedEmployee && Number(selectedEmployee.id) === Number(employeeId)
   );
-  const isHeadEditMode = Boolean(selectedEmployee && !isAdmin);
 
   const activeScopeCompany =
     filterCompanyId !== "all"
@@ -1252,7 +1222,7 @@ export default function EmployeesPage() {
                             type="button"
                             onClick={() => openEditEmployee(emp)}
                             className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-[#1f2f7a]"
-                            title={isAdmin ? "Edit Data" : "Edit Staff Title"}
+                            title="Edit Profile"
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
@@ -1417,9 +1387,7 @@ export default function EmployeesPage() {
                                   type="button"
                                   onClick={() => openEditEmployee(emp)}
                                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#1f2f7a]"
-                                  title={
-                                    isAdmin ? "Edit Data" : "Edit Staff Title"
-                                  }
+                                  title="Edit Profile"
                                 >
                                   <Edit3 className="h-4 w-4" />
                                 </button>
@@ -1608,11 +1576,7 @@ export default function EmployeesPage() {
                           HR Record
                         </span>
                         <h3 className="mt-1.5 text-lg font-bold tracking-tight text-[#0f172a] sm:text-xl">
-                          {selectedEmployee
-                            ? isHeadEditMode
-                              ? "Update Staff Role"
-                              : "Edit Data"
-                            : "Create New Profile"}
+                          {selectedEmployee ? "Edit Profile" : "Create New Profile"}
                         </h3>
                       </div>
                       <button
@@ -1639,14 +1603,8 @@ export default function EmployeesPage() {
                       />
                       <div className="group relative shrink-0">
                         <div
-                          onClick={() =>
-                            !isHeadEditMode && fileInputRef.current?.click()
-                          }
-                          className={`relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-slate-200 bg-[#f8fafc] text-slate-400 lg:h-36 lg:w-36 ${
-                            isHeadEditMode
-                              ? "cursor-default"
-                              : "cursor-pointer hover:border-[#1f2f7a] hover:bg-[#eff5ff]"
-                          }`}
+                          onClick={() => fileInputRef.current?.click()}
+                          className="relative flex h-16 w-16 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-slate-200 bg-[#f8fafc] text-slate-400 transition hover:border-[#1f2f7a] hover:bg-[#eff5ff] lg:h-36 lg:w-36"
                         >
                           {displayImage ? (
                             <img
@@ -1663,7 +1621,7 @@ export default function EmployeesPage() {
                             </div>
                           )}
                         </div>
-                        {displayImage && !isHeadEditMode && (
+                        {displayImage && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1684,13 +1642,6 @@ export default function EmployeesPage() {
                     </div>
 
                     <div className="flex-1 space-y-5">
-                      {isHeadEditMode && (
-                        <div className="rounded-xl border border-[#dbeafe] bg-[#eff5ff] px-4 py-3 text-xs font-medium text-[#142352]">
-                          Only a Global Admin can modify login credentials,
-                          account status, or delete accounts.
-                        </div>
-                      )}
-
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                           <label className="mb-1.5 block text-xs font-semibold text-slate-600">
@@ -1698,7 +1649,6 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="text"
-                            disabled={isHeadEditMode}
                             value={formData.name}
                             onChange={(e) =>
                               setFormData({ ...formData, name: e.target.value })
@@ -1712,7 +1662,6 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="email"
-                            disabled={isHeadEditMode}
                             value={formData.email}
                             onChange={(e) =>
                               setFormData({
@@ -1729,7 +1678,6 @@ export default function EmployeesPage() {
                           </label>
                           <input
                             type="tel"
-                            disabled={isHeadEditMode}
                             value={formData.phone}
                             onChange={(e) =>
                               setFormData({
@@ -1740,32 +1688,30 @@ export default function EmployeesPage() {
                             className={inputCls}
                           />
                         </div>
-                        {!isHeadEditMode && (
-                          <div>
-                            <label className="mb-1.5 block text-xs font-semibold text-slate-600">
-                              Password {selectedEmployee ? "(Optional)" : "*"}
-                            </label>
-                            <input
-                              type="password"
-                              placeholder={
-                                selectedEmployee
-                                  ? "Leave blank to keep..."
-                                  : "Set initial password"
-                              }
-                              value={formData.password}
-                              onChange={(e) =>
-                                setFormData({
-                                  ...formData,
-                                  password: e.target.value,
-                                })
-                              }
-                              className={inputCls}
-                            />
-                          </div>
-                        )}
+                        <div>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                            Password {selectedEmployee ? "(Optional)" : "*"}
+                          </label>
+                          <input
+                            type="password"
+                            placeholder={
+                              selectedEmployee
+                                ? "Leave blank to keep..."
+                                : "Set initial password"
+                            }
+                            value={formData.password}
+                            onChange={(e) =>
+                              setFormData({
+                                ...formData,
+                                password: e.target.value,
+                              })
+                            }
+                            className={inputCls}
+                          />
+                        </div>
                       </div>
 
-                      {isAdmin && selectedEmployee && (
+                      {(isAdmin || isHead) && selectedEmployee && (
                         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#f8fafc] p-4">
                           <div className="flex items-start gap-3">
                             {formData.is_active ? (
@@ -1817,136 +1763,116 @@ export default function EmployeesPage() {
                         </div>
 
                         <div className="space-y-3">
-                          {formData.company_roles.map((cr, idx) => {
-                            const rowCompanyNum = cr.company_id
-                              ? parseInt(cr.company_id, 10)
-                              : null;
-                            const isOutOfHeadScope =
-                              isHeadEditMode &&
-                              (rowCompanyNum == null ||
-                                !scopeCompanyIds.includes(rowCompanyNum) ||
-                                cr.access_level !== "user");
-
-                            return (
-                              <div
-                                key={cr.id || idx}
-                                className="relative rounded-2xl border border-slate-200 bg-[#f8fafc] p-4"
-                              >
-                                {formData.company_roles.length > 1 &&
-                                  !isHeadEditMode && (
-                                    <button
-                                      type="button"
-                                      onClick={() => removeCompanyRoleForm(idx)}
-                                      className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 shadow-xs hover:bg-rose-50"
-                                    >
-                                      <X className="h-3.5 w-3.5" />
-                                    </button>
-                                  )}
-                                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                                  {(isGlobalAdminView ||
-                                    assignableCompanies.length > 1) && (
-                                    <div className="sm:col-span-2">
-                                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                        Company / Subsidiary
-                                      </label>
-                                      <select
-                                        disabled={
-                                          Boolean(isHeadEditMode && cr.id) ||
-                                          isOutOfHeadScope
-                                        }
-                                        value={cr.company_id}
-                                        onChange={(e) =>
-                                          handleRoleChange(
-                                            idx,
-                                            "company_id",
-                                            e.target.value
-                                          )
-                                        }
-                                        className={inputCls}
-                                      >
-                                        {isAdmin && (
-                                          <option value="">
-                                            No specific company (Global)
-                                          </option>
-                                        )}
-                                        {assignableCompanies.map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            {c.name}
-                                            {c.status === "on_hold"
-                                              ? " (On Hold)"
-                                              : ""}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
-                                  <div>
+                          {formData.company_roles.map((cr, idx) => (
+                            <div
+                              key={cr.id || idx}
+                              className="relative rounded-2xl border border-slate-200 bg-[#f8fafc] p-4"
+                            >
+                              {formData.company_roles.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeCompanyRoleForm(idx)}
+                                  className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 shadow-xs hover:bg-rose-50"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                {(isGlobalAdminView ||
+                                  assignableCompanies.length > 1) && (
+                                  <div className="sm:col-span-2">
                                     <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                      Job Title
-                                    </label>
-                                    <input
-                                      type="text"
-                                      disabled={isOutOfHeadScope}
-                                      placeholder="e.g., Junior Designer"
-                                      value={cr.role}
-                                      onChange={(e) =>
-                                        handleRoleChange(
-                                          idx,
-                                          "role",
-                                          e.target.value
-                                        )
-                                      }
-                                      className={inputCls}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                      Access Level
+                                      Company / Subsidiary
                                     </label>
                                     <select
-                                      disabled={!isAdmin || isOutOfHeadScope}
-                                      value={cr.access_level}
+                                      value={cr.company_id}
                                       onChange={(e) =>
                                         handleRoleChange(
                                           idx,
-                                          "access_level",
+                                          "company_id",
                                           e.target.value
                                         )
                                       }
                                       className={inputCls}
                                     >
-                                      <option value="user">
-                                        {ROLE_LABELS.user}
-                                      </option>
                                       {isAdmin && (
-                                        <>
-                                          <option value="ops_manager">
-                                            {ROLE_LABELS.ops_manager}
-                                          </option>
-                                          <option value="marketing_central">
-                                            {ROLE_LABELS.marketing_central}
-                                          </option>
-                                          <option value="head">
-                                            {ROLE_LABELS.head}
-                                          </option>
-                                          <option value="admin">
-                                            {ROLE_LABELS.admin}
-                                          </option>
-                                        </>
+                                        <option value="">
+                                          No specific company (Global)
+                                        </option>
                                       )}
+                                      {assignableCompanies.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.name}
+                                          {c.status === "on_hold"
+                                            ? " (On Hold)"
+                                            : ""}
+                                        </option>
+                                      ))}
                                     </select>
                                   </div>
+                                )}
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Job Title
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g., Junior Designer"
+                                    value={cr.role}
+                                    onChange={(e) =>
+                                      handleRoleChange(
+                                        idx,
+                                        "role",
+                                        e.target.value
+                                      )
+                                    }
+                                    className={inputCls}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Access Level
+                                  </label>
+                                  <select
+                                    value={cr.access_level}
+                                    onChange={(e) =>
+                                      handleRoleChange(
+                                        idx,
+                                        "access_level",
+                                        e.target.value
+                                      )
+                                    }
+                                    className={inputCls}
+                                  >
+                                    <option value="user">
+                                      {ROLE_LABELS.user}
+                                    </option>
+                                    <option value="ops_manager">
+                                      {ROLE_LABELS.ops_manager}
+                                    </option>
+                                    <option value="marketing_central">
+                                      {ROLE_LABELS.marketing_central}
+                                    </option>
+                                    <option value="head">
+                                      {ROLE_LABELS.head}
+                                    </option>
+                                    {isAdmin && (
+                                      <option value="admin">
+                                        {ROLE_LABELS.admin}
+                                      </option>
+                                    )}
+                                  </select>
                                 </div>
                               </div>
-                            );
-                          })}
+                            </div>
+                          ))}
                         </div>
                       </div>
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2.5 border-t border-slate-200 bg-[#f8fafc] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
-                    {selectedEmployee && isAdmin && (
+                    {selectedEmployee && (isAdmin || isHead) && (
                       <button
                         type="button"
                         onClick={() => void handleDeleteEmployee()}
@@ -2085,7 +2011,6 @@ export default function EmployeesPage() {
                         Access Level
                       </label>
                       <select
-                        disabled={!isAdmin}
                         value={linkRoleData.access_level}
                         onChange={(e) =>
                           setLinkRoleData({
@@ -2096,17 +2021,15 @@ export default function EmployeesPage() {
                         className={inputCls}
                       >
                         <option value="user">{ROLE_LABELS.user}</option>
+                        <option value="ops_manager">
+                          {ROLE_LABELS.ops_manager}
+                        </option>
+                        <option value="marketing_central">
+                          {ROLE_LABELS.marketing_central}
+                        </option>
+                        <option value="head">{ROLE_LABELS.head}</option>
                         {isAdmin && (
-                          <>
-                            <option value="ops_manager">
-                              {ROLE_LABELS.ops_manager}
-                            </option>
-                            <option value="marketing_central">
-                              {ROLE_LABELS.marketing_central}
-                            </option>
-                            <option value="head">{ROLE_LABELS.head}</option>
-                            <option value="admin">{ROLE_LABELS.admin}</option>
-                          </>
+                          <option value="admin">{ROLE_LABELS.admin}</option>
                         )}
                       </select>
                     </div>
